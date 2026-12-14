@@ -2,6 +2,7 @@
 
 import datetime
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -188,6 +189,8 @@ class CheckTest(unittest.TestCase):
             "Le type se donne par « type », pas dans le titre.",
             errors_for(title="[Bug] Le tri ignore l'année"),
         )
+        # Une citation garde son écriture.
+        self.assertEqual(errors_for(title="« à faire » n'apparaît plus dans la liste"), [])
 
     def test_exige_les_sections_du_type(self):
         body = BUG_BODY.replace("## Résultat attendu\nUn tri chronologique complet.\n", "")
@@ -236,6 +239,34 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(mentions(errors, "jean.martin@societe.invalid"))
         self.assertTrue(mentions(errors, "Numéro de téléphone"))
         self.assertEqual(errors_with(extra="\n## Références\nCompte camille@test.fr\n"), [])
+
+    def test_refuse_les_secrets_sans_les_recopier(self):
+        # Assemblés ici : écrits d'un bloc, ils passeraient pour de vrais secrets publiés.
+        secrets = (
+            "ghp_" + "a1" * 18,
+            "sk-" + "a1" * 12,
+            "AKIA" + "A1" * 8,
+            "-----BEGIN RSA " + "PRIVATE KEY-----",
+            "base://compte:" + "motdepasse@serveur",
+        )
+        for secret in secrets:
+            errors = errors_with(extra=f"\n## Journaux\n```\n{secret}\n```\n")
+            self.assertTrue(mentions(errors, "aucun secret dans un ticket"), secret)
+            self.assertFalse(mentions(errors, secret))
+        for harmless in (
+            "base://compte:***@serveur",
+            "https://exemple.invalid:8080/a",
+            "sk-chargement-de-la-liste-des-commandes",
+            "task-sk-a1b2c3d4e5f6g7h8i9j0",
+        ):
+            self.assertEqual(errors_with(extra=f"\n## Journaux\n{harmless}\n"), [], harmless)
+
+    def test_controle_vite_un_long_extrait_sans_espace(self):
+        start = time.perf_counter()
+        for block in ("a" * 60_000, "a." * 30_000):
+            self.assertEqual(errors_with(extra=f"\n## Journaux\n```\n{block}\n```\n"), [])
+        # Une borne large : le contrôle prend une fraction de seconde, contre plus de dix sans limite.
+        self.assertLess(time.perf_counter() - start, 5)
 
     def test_refuse_une_valeur_mal_formee_sans_s_interrompre(self):
         ticket = make_ticket()

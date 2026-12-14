@@ -97,7 +97,8 @@ documentation à mettre à jour).
 - Jamais de tiret cadratin « — » ; « email », jamais « e-mail » ; « … », jamais « ... » (hors bloc de code).
 - **Aucune donnée personnelle ni aucun secret** : ni adresse email (seules les adresses d'exemple neutres,
   `camille@test.fr`), ni téléphone, ni nom de personne ou de client, ni mot de passe, clé ou jeton. Un
-  enregistrement se désigne par son identifiant (numéro de commande, identifiant technique…).
+  enregistrement se désigne par son identifiant (numéro de commande, identifiant technique…). Le contrôle
+  reconnaît les clés et jetons de forme connue, mais ni un mot de passe ni un nom : relire avant de créer.
 - **Ni nom d'outil, ni IA, ni signature** : le ticket est celui de la personne.
 - Ce qui n'est pas vérifié se dit comme tel (« à confirmer »), jamais affirmé.
 

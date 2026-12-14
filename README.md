@@ -68,12 +68,12 @@ champs. La skill `tickets` décrit la forme complète, avec un exemple.
 Le contrôle refuse un ticket :
 
 - dont l'en-tête est incomplet ou mal formé, ou dont le dépôt n'est pas lié au projet ;
-- dont le titre fait moins de 10 ou plus de 90 caractères, commence par une minuscule, finit par un point ou
-  porte son type ;
+- dont le titre fait moins de 10 ou plus de 90 caractères, commence par une minuscule (sauf une citation),
+  finit par un point ou porte son type ;
 - dont les sections ne sont pas celles de son type, dans l'ordre, sans section obligatoire vide ; dont les
   critères d'acceptation (ou « Fait quand ») ne sont pas des cases à cocher ;
 - qui contient un tiret cadratin, « e-mail » ou « ... » (hors code), une adresse email (hors exemples
-  neutres) ou un numéro de téléphone ;
+  neutres), un numéro de téléphone, ou une clé ou un jeton de forme connue ;
 - dont un champ obligatoire manque (`[tickets] required_fields`), dont une valeur n'existe pas dans le
   projet, ou dont une date ne s'écrit pas `AAAA-MM-JJ`.
 

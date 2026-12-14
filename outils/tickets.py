@@ -62,10 +62,24 @@ FENCE = re.compile(r"^\s*```")
 DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}")
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 CHECKBOX = re.compile(r"^\s*- \[[ xX]\] \S", re.MULTILINE)
-EMAIL = re.compile(r"[\w.+-]+@((?:[\w-]+\.)+[\w-]+)")
+# La longueur est bornée (64 caractères avant « @ », la limite d'une adresse) : sans elle, un long extrait de
+# journal sans espace prendrait plusieurs secondes.
+EMAIL = re.compile(r"[\w.+-]{1,64}@((?:[\w-]+\.)+[\w-]+)")
 PHONE = re.compile(r"(?<!\d)(?:\+33\s?|0)[1-9](?:[\s.]?\d{2}){4}(?!\d)")
+# Les formes connues de clés et de jetons. Un mot de passe en clair ne se reconnaît pas : la consigne demeure.
+# Un préfixe court (« sk- ») demande aussi un chiffre : sans lui, c'est un nom ordinaire, une classe CSS.
+SECRET = re.compile(
+    r"(?<![\w-])(?:gh[oprsu]_[A-Za-z0-9]{36,}|github_pat_\w{20,}|glpat-[\w-]{20,}|sk-(?=[\w-]*\d)[\w-]{20,}"
+    r"|[rs]k_live_[A-Za-z0-9]{16,}|xox[abeprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}"
+    r"|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]+)"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    # Une adresse avec son mot de passe (« base://compte:motdepasse@serveur »), sauf s'il est déjà masqué.
+    r"|\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@]+:(?![*<$\[{])[^\s/@]+@"
+)
 # Un ticket d'un autre dépôt du projet : « mon-api#12 ».
 PARENT = re.compile(r"([\w.-]+)#([1-9]\d*)")
+# Un titre peut commencer par une citation, gardée telle quelle : « à faire », `gh`.
+OPENING_QUOTES = "«“\"`"
 TYPE_PREFIX = re.compile(r"^\s*(\[[^\]]*\]|(bug|feature|task|évolution|tâche)\s*:)", re.IGNORECASE)
 
 
@@ -183,7 +197,7 @@ def _check_title(title: str) -> list[str]:
     errors = []
     if not TITLE_MIN <= len(title) <= TITLE_MAX:
         errors.append(f"Titre de {len(title)} caractères : entre {TITLE_MIN} et {TITLE_MAX}.")
-    if title and not (title[0].isupper() or title[0].isdigit()):
+    if title and not (title[0].isupper() or title[0].isdigit() or title[0] in OPENING_QUOTES):
         errors.append("Le titre commence par une majuscule.")
     if title.rstrip().endswith("."):
         errors.append("Le titre ne se termine pas par un point.")
@@ -255,6 +269,9 @@ def _check_text(text: str) -> list[str]:
             errors.append(f"Adresse email « {match.group(0)} » : désigner la personne par un identifiant.")
     for match in PHONE.finditer(text):
         errors.append(f"Numéro de téléphone « {match.group(0)} » : aucune donnée personnelle dans un ticket.")
+    for match in SECRET.finditer(text):
+        # Le début suffit à le retrouver : le message ne recopie pas le secret.
+        errors.append(f"Clé, jeton ou mot de passe « {match.group(0)[:6]}… » : aucun secret dans un ticket.")
     return errors
 
 
