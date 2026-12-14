@@ -43,7 +43,8 @@ Toujours `--essai` avant d'écrire.
    `projets/mon-projet.md`), puis les adapter : propriétaire, titre, dépôts (un ou plusieurs), champs propres
    au projet, champs obligatoires des tickets, et `readme` vers le nouveau `.md`.
 2. Sans `number`, l'outil retrouve le projet par son titre, ou le crée, et donne le numéro à reporter.
-3. `appliquer --essai`, puis `appliquer`.
+3. `appliquer --essai`, puis `appliquer`. Pour un projet qui n'existe pas encore, `--essai` donne le détail
+   prévu, d'après ce que GitHub met dans un projet neuf.
 4. Finir dans le navigateur (section suivante).
 
 **Les configurations des projets restent sur le poste** : git ignore `projets/`, sauf l'exemple. Le dépôt

@@ -10,6 +10,23 @@ from outils.configuration import FIELD_TYPES, SELECT_TYPES
 # Les champs qu'un projet peut porter en plus de ceux que GitHub fournit (Title, Assignees, Status…).
 CUSTOM_TYPES = FIELD_TYPES | {"ITERATION"}
 
+# Ce que GitHub met dans un projet neuf.
+NATIVE_FIELDS = {
+    "Title": "TITLE",
+    "Assignees": "ASSIGNEES",
+    "Labels": "LABELS",
+    "Linked pull requests": "LINKED_PULL_REQUESTS",
+    "Milestone": "MILESTONE",
+    "Repository": "REPOSITORY",
+    "Reviewers": "REVIEWERS",
+    "Parent issue": "PARENT_ISSUE",
+    "Sub-issues progress": "SUB_ISSUES_PROGRESS",
+    "Created": "CREATED",
+    "Updated": "UPDATED",
+    "Closed": "CLOSED",
+}
+NATIVE_STATUSES = {"Todo": "GREEN", "In Progress": "YELLOW", "Done": "PURPLE"}
+
 
 class PlanError(Exception):
     """Un écart que l'outil ne corrige pas seul."""
@@ -35,6 +52,25 @@ def build(config: dict, project: dict) -> Plan:
     _plan_fields(config, project, plan)
     _plan_views(config, project, plan)
     return plan
+
+
+def new_project(title: str) -> dict:
+    """Un projet neuf tel que GitHub le crée : de quoi prévoir son plan avant de le créer vraiment."""
+    statuses = [
+        {"id": name, "name": name, "color": color, "description": ""}
+        for name, color in NATIVE_STATUSES.items()
+    ]
+    fields = {name: {"id": name, "type": kind, "options": []} for name, kind in NATIVE_FIELDS.items()}
+    fields["Status"] = {"id": "Status", "type": "SINGLE_SELECT", "options": statuses}
+    view = {"id": "View 1", "name": "View 1", "layout": "TABLE", "filter": "", "fields": ["Title"]}
+    return {
+        "title": title,
+        "description": "",
+        "readme": "",
+        "repositories": [],
+        "fields": fields,
+        "views": [view],
+    }
 
 
 def merge_options(current: list[dict], wanted: list[dict]) -> tuple[list[dict], list[str]]:

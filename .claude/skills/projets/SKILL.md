@@ -19,7 +19,8 @@ d'un projet réel, ni écrire le nom d'une organisation, d'un dépôt ou d'un pr
 2. Copier `projets/exemple.toml` et `projets/exemple.md` sous le nouveau nom, puis adapter : `owner`,
    `title`, `description`, `readme`, un `[[repositories]]` par dépôt, les champs propres au projet (Domaine,
    Parties dans l'exemple), `[tickets] required_fields`, le README.
-3. `python projets.py appliquer <nom> --essai`, montrer le plan à la personne.
+3. `python projets.py appliquer <nom> --essai`, montrer le plan à la personne. Tant que le projet n'existe pas,
+   c'est une prévision, d'après ce que GitHub met dans un projet neuf.
 4. Sur son accord : `python projets.py appliquer <nom>`. L'outil crée le projet (ou le retrouve par son titre),
    l'aligne, le relit, et donne le numéro : l'écrire en `number` dans le `.toml`.
 5. Lui donner les réglages à faire dans le navigateur (plus bas).

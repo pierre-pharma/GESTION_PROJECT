@@ -2,7 +2,8 @@
 
 import unittest
 
-from outils.plan import PlanError, build, merge_options
+from outils.configuration import load
+from outils.plan import PlanError, build, merge_options, new_project
 
 STATUS_OPTIONS = [
     {"id": "a1", "name": "Todo", "color": "GRAY", "description": ""},
@@ -44,6 +45,28 @@ def make_config(**overrides) -> dict:
     }
     config.update(overrides)
     return config
+
+
+class NewProjectTest(unittest.TestCase):
+    def test_prevoit_le_plan_de_l_exemple_avant_que_le_projet_existe(self):
+        config = load("exemple")
+        result = build(config, new_project(config["title"]))
+        self.assertEqual(result.notes, [])
+        self.assertEqual(
+            [action.description for action in result.actions],
+            [
+                "Mettre à jour le projet : description, README",
+                "Lier le dépôt mon-api",
+                "Lier le dépôt mon-site",
+                "Mettre à jour le champ « Status » : options",
+                *[
+                    f"Créer le champ « {name} »"
+                    for name in ("Priorité", "Taille", "Domaine", "Parties", "Début", "Date cible")
+                ],
+                "Mettre à jour la vue « Tableau » : renommée depuis « View 1 », disposition, champs visibles",
+                *[f"Créer la vue « {name} »" for name in ("Liste", "Mes tâches", "Planning")],
+            ],
+        )
 
 
 class MergeOptionsTest(unittest.TestCase):
