@@ -4,7 +4,7 @@ import datetime
 import unittest
 
 from outils.configuration import check as check_configuration
-from outils.tickets import TicketError, check, parse
+from outils.tickets import TicketError, check, parent_reference, parse
 
 
 def select(name: str, *options: str, field_type: str = "SINGLE_SELECT") -> dict:
@@ -141,6 +141,20 @@ class CheckTest(unittest.TestCase):
 
     def test_refuse_un_parent_sans_depot(self):
         self.assertTrue(mentions(errors_for(repository=None, parent=3), "parent demande un dépôt"))
+
+    def test_accepte_un_parent_du_meme_depot_ou_d_un_autre(self):
+        self.assertEqual(errors_for(parent=12), [])
+        self.assertEqual(errors_for(parent="mon-api#12"), [])
+        ticket = make_ticket()
+        ticket.parent = 12
+        self.assertEqual(parent_reference(ticket), ("mon-site", 12))
+        ticket.parent = "mon-api#12"
+        self.assertEqual(parent_reference(ticket), ("mon-api", 12))
+
+    def test_refuse_un_parent_mal_ecrit_ou_hors_du_projet(self):
+        for written in (0, -1, True, 1.5, "12", "#12", "mon-api#0", "mon-organisation/mon-api#12"):
+            self.assertTrue(mentions(errors_for(parent=written), "La clé « parent »"), written)
+        self.assertTrue(mentions(errors_for(parent="autre#12"), "Dépôt du parent « autre » absent du projet"))
 
     def test_regle_le_titre(self):
         self.assertIn("Titre de 6 caractères : entre 10 et 90.", errors_for(title="Erreur"))

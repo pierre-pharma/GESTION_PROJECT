@@ -63,6 +63,8 @@ CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 CHECKBOX = re.compile(r"^\s*- \[[ xX]\] \S", re.MULTILINE)
 EMAIL = re.compile(r"[\w.+-]+@((?:[\w-]+\.)+[\w-]+)")
 PHONE = re.compile(r"(?<!\d)(?:\+33\s?|0)[1-9](?:[\s.]?\d{2}){4}(?!\d)")
+# Un ticket d'un autre dépôt du projet : « mon-api#12 ».
+PARENT = re.compile(r"([\w.-]+)#([1-9]\d*)")
 TYPE_PREFIX = re.compile(r"^\s*(\[[^\]]*\]|(bug|feature|task|évolution|tâche)\s*:)", re.IGNORECASE)
 
 
@@ -77,7 +79,7 @@ class Ticket:
     title: str
     body: str
     repository: str | None = None
-    parent: int | None = None
+    parent: int | str | None = None
     fields: dict = field(default_factory=dict)
 
 
@@ -126,6 +128,15 @@ def parse(text: str) -> Ticket:
     )
 
 
+def parent_reference(ticket: Ticket) -> tuple[str | None, int] | None:
+    """Le dépôt et le numéro du parent : un numéro seul désigne le dépôt du ticket. None : mal écrit."""
+    parent = ticket.parent
+    if isinstance(parent, int) and not isinstance(parent, bool) and parent > 0:
+        return ticket.repository, parent
+    match = PARENT.fullmatch(parent) if isinstance(parent, str) else None
+    return (match.group(1), int(match.group(2))) if match else None
+
+
 def check(ticket: Ticket, config: dict) -> list[str]:
     """Tout ce qui ne va pas dans le ticket ; une liste vide veut dire conforme."""
     return [
@@ -142,15 +153,24 @@ def _check_header(ticket: Ticket, config: dict) -> list[str]:
     if ticket.type not in SECTIONS:
         errors.append(f"Type « {ticket.type} » inconnu (attendu : {', '.join(SECTIONS)}).")
     repositories = [repository["name"] for repository in config.get("repositories", [])]
-    if ticket.repository and ticket.repository.lower() not in {name.lower() for name in repositories}:
+    known = {name.lower() for name in repositories}
+    if ticket.repository and ticket.repository.lower() not in known:
         errors.append(
             f"Dépôt « {ticket.repository} » absent du projet (dépôts : {', '.join(repositories)})."
         )
     if ticket.parent is not None:
         if not ticket.repository:
             errors.append("Un ticket parent demande un dépôt : une tâche sans dépôt n'a pas de parent.")
-        if not isinstance(ticket.parent, int) or isinstance(ticket.parent, bool) or ticket.parent < 1:
-            errors.append("La clé « parent » est le numéro du ticket parent, un entier.")
+        reference = parent_reference(ticket)
+        if reference is None:
+            errors.append(
+                "La clé « parent » est le numéro du ticket parent (parent = 12), avec son dépôt s'il est dans"
+                ' un autre (parent = "mon-api#12").'
+            )
+        elif isinstance(ticket.parent, str) and reference[0].lower() not in known:
+            errors.append(
+                f"Dépôt du parent « {reference[0]} » absent du projet (dépôts : {', '.join(repositories)})."
+            )
     return errors
 
 

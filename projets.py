@@ -165,6 +165,8 @@ def create_ticket(path: Path, dry_run: bool) -> int:
     else:
         where = f"issue dans {prepared.repository}, sans type (un compte personnel n'en a pas)"
     print(f"Ticket conforme : {where}, projet « {project['title']} ».")
+    if prepared.parent:
+        print(f"Ticket parent : {prepared.parent.address}, « {prepared.parent.title} ».")
     if dry_run:
         print("Rien n'a été créé (--essai).")
         return 0

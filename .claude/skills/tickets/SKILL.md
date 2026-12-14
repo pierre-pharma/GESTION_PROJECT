@@ -45,7 +45,7 @@ title = "Le tri par date des commandes ignore l'année"
 | `repository` | Le dépôt où naît l'issue, parmi ceux du projet. **Absent : une tâche du projet, sans dépôt** (pour une idée pas encore rattachée à un dépôt ; GitHub ne lui donne alors pas de type). |
 | `type` | `Bug`, `Feature` (évolution) ou `Task` (tâche technique). Dans un compte personnel, GitHub n'a pas de types : l'issue naît sans type, mais suit la forme du sien. |
 | `title` | Le titre (règles plus bas). |
-| `parent` | Le numéro du ticket parent, dans le même dépôt. Facultatif. |
+| `parent` | Le ticket parent : son numéro s'il est dans le même dépôt (`parent = 12`), avec son dépôt s'il est dans un autre dépôt du projet (`parent = "mon-api#12"`). Facultatif. |
 | `[fields]` | Les champs du projet. **Le nom d'un champ s'écrit entre guillemets** (`"Priorité"`) : TOML refuse les accents et les espaces sans eux. Une date s'écrit `2026-12-18`. |
 
 ## Les sections de chaque type
@@ -121,7 +121,9 @@ valeur inconnue. Les noms ci-dessous sont ceux de l'exemple (`projets/exemple.to
 
 Un sujet trop gros pour un seul ticket, ou qui touche plusieurs dépôts avec du travail propre à chacun : un
 ticket parent (la Feature, dans le dépôt principal), puis un sous-ticket par dépôt (`type = "Task"`,
-`parent = <numéro du parent>`). Le parent se crée d'abord : son numéro est dans l'adresse rendue.
+`parent = "<dépôt du parent>#<numéro>"`). Le parent se crée d'abord : son numéro est dans l'adresse rendue.
+Un numéro seul désigne le dépôt du sous-ticket : ailleurs, il viserait un autre ticket. `--essai` affiche le
+titre du parent trouvé : vérifier que c'est le bon.
 
 ## Créer
 

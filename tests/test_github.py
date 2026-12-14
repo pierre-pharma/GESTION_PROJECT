@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from outils import github
-from outils.github import GitHubError, graphql, read_issue_types, read_item
+from outils.github import GitHubError, graphql, read_issue, read_issue_types, read_item
 
 
 def gh_answers(stdout: dict | None = None, returncode: int = 0, stderr: bytes = b""):
@@ -68,6 +68,20 @@ class ReadIssueTypesTest(unittest.TestCase):
             self.read(None)
 
 
+class ReadIssueTest(unittest.TestCase):
+    def read(self, issue: dict | None) -> dict:
+        with mock.patch.object(github, "graphql", return_value={"repository": {"issue": issue}}):
+            return read_issue("mon-organisation", "mon-api", 12)
+
+    def test_lit_l_identifiant_et_le_titre(self):
+        issue = {"id": "I12", "title": "Refondre les commandes"}
+        self.assertEqual(self.read(issue), issue)
+
+    def test_signale_un_ticket_introuvable(self):
+        with self.assertRaisesRegex(GitHubError, "Ticket #12 introuvable dans mon-api"):
+            self.read(None)
+
+
 class ReadItemTest(unittest.TestCase):
     def read(self, content: dict, values: list[dict]) -> dict:
         data = {"node": {"content": content, "fieldValues": {"nodes": values}}}
@@ -76,11 +90,11 @@ class ReadItemTest(unittest.TestCase):
 
     def test_lit_une_issue_et_chacun_de_ses_champs(self):
         content = {
-            "url": "https://exemple.fr/13",
+            "url": "https://exemple.invalid/13",
             "title": "Le tri ignore l'année",
             "body": "Texte",
             "issueType": {"name": "Bug"},
-            "parent": {"number": 12},
+            "parent": {"number": 12, "repository": {"name": "mon-api"}},
         }
         values = [
             {"name": "Haute", "field": {"name": "Priorité"}},
@@ -96,8 +110,8 @@ class ReadItemTest(unittest.TestCase):
                 "title": "Le tri ignore l'année",
                 "body": "Texte",
                 "type": "Bug",
-                "parent": 12,
-                "url": "https://exemple.fr/13",
+                "parent": "mon-api#12",
+                "url": "https://exemple.invalid/13",
                 "fields": {"Priorité": "Haute", "Parties": ["Admin", "Back"], "Date cible": "2026-12-18"},
             },
         )

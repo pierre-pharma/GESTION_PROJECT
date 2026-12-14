@@ -62,7 +62,8 @@ L'API de GitHub ne permet pas de régler :
 
 Un fichier Markdown dans `brouillons/` (non suivi par git), précédé d'un en-tête TOML entre deux lignes
 `+++` : projet, dépôt (absent : une tâche du projet, sans dépôt), type (`Bug`, `Feature`, `Task`), titre,
-parent éventuel, et les champs. La skill `tickets` décrit la forme complète, avec un exemple.
+parent éventuel (`parent = 12`, ou `parent = "mon-api#12"` s'il est dans un autre dépôt du projet), et les
+champs. La skill `tickets` décrit la forme complète, avec un exemple.
 
 Le contrôle refuse un ticket :
 

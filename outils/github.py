@@ -226,17 +226,17 @@ def read_issue_types(owner: str) -> dict[str, str] | None:
     return {node["name"]: node["id"] for node in nodes if node["isEnabled"]}
 
 
-def read_issue_id(owner: str, repository: str, number: int) -> str:
+def read_issue(owner: str, repository: str, number: int) -> dict:
     data = graphql(
         """query($owner: String!, $name: String!, $number: Int!) {
-          repository(owner: $owner, name: $name) { issue(number: $number) { id } } }""",
+          repository(owner: $owner, name: $name) { issue(number: $number) { id title } } }""",
         owner=owner,
         name=repository,
         number=number,
     )
     if data["repository"]["issue"] is None:
         raise GitHubError(f"Ticket #{number} introuvable dans {repository}.")
-    return data["repository"]["issue"]["id"]
+    return data["repository"]["issue"]
 
 
 def create_issue(
@@ -295,7 +295,8 @@ def read_item(item_id: str) -> dict:
     data = graphql(
         f"""query($item: ID!) {{ node(id: $item) {{ ... on ProjectV2Item {{
           content {{
-            ... on Issue {{ url title body issueType {{ name }} parent {{ number }} }}
+            ... on Issue {{ url title body issueType {{ name }}
+              parent {{ number repository {{ name }} }} }}
             ... on DraftIssue {{ title body }}
           }}
           fieldValues(first: 50) {{ nodes {{
@@ -308,6 +309,7 @@ def read_item(item_id: str) -> dict:
         item=item_id,
     )
     content = data["node"]["content"]
+    parent = content.get("parent")
     values = {}
     for node in data["node"]["fieldValues"]["nodes"]:
         if not node:
@@ -321,7 +323,7 @@ def read_item(item_id: str) -> dict:
         "title": content["title"],
         "body": content["body"] or "",
         "type": (content.get("issueType") or {}).get("name"),
-        "parent": (content.get("parent") or {}).get("number"),
+        "parent": f"{parent['repository']['name']}#{parent['number']}" if parent else None,
         "url": content.get("url"),
         "fields": values,
     }

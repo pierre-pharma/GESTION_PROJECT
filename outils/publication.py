@@ -8,7 +8,15 @@ from dataclasses import dataclass
 
 from outils import github
 from outils.plan import normalize_text
-from outils.tickets import Ticket, TicketError
+from outils.tickets import Ticket, TicketError, parent_reference
+
+
+@dataclass
+class Parent:
+    id: str
+    # Sous la forme « dépôt#numéro » : le numéro seul ne dit pas de quel dépôt il vient.
+    address: str
+    title: str
 
 
 @dataclass
@@ -18,14 +26,14 @@ class Prepared:
     repository: str | None
     repository_id: str | None
     type_id: str | None
-    parent_id: str | None
+    parent: Parent | None
     # Pour chaque champ : son nom, son identifiant, puis la valeur telle que GitHub l'attend.
     values: list[tuple[str, str, dict]]
 
 
 def prepare(ticket: Ticket, config: dict, project: dict) -> Prepared:
     owner = config["owner"]
-    repository = repository_id = type_id = parent_id = None
+    repository = repository_id = type_id = parent = None
     if ticket.repository:
         names = {repository["name"].lower(): repository["name"] for repository in config["repositories"]}
         repository = names[ticket.repository.lower()]
@@ -36,13 +44,16 @@ def prepare(ticket: Ticket, config: dict, project: dict) -> Prepared:
             if ticket.type not in types:
                 raise TicketError(f"Type « {ticket.type} » absent de {owner} (types : {', '.join(types)}).")
             type_id = types[ticket.type]
-        if ticket.parent:
-            parent_id = github.read_issue_id(owner, repository, ticket.parent)
+        if ticket.parent is not None:
+            parent_repository, number = parent_reference(ticket)
+            parent_repository = names[parent_repository.lower()]
+            issue = github.read_issue(owner, parent_repository, number)
+            parent = Parent(issue["id"], f"{parent_repository}#{number}", issue["title"])
     values = [
         (name, project["fields"][name]["id"], field_value(project["fields"][name], value))
         for name, value in ticket.fields.items()
     ]
-    return Prepared(ticket, project["id"], repository, repository_id, type_id, parent_id, values)
+    return Prepared(ticket, project["id"], repository, repository_id, type_id, parent, values)
 
 
 def field_value(field: dict, value) -> dict:
@@ -64,8 +75,9 @@ def create(prepared: Prepared) -> str:
     """Crée le ticket et remplit ses champs. Rend l'identifiant de sa tâche dans le projet."""
     ticket = prepared.ticket
     if prepared.repository_id:
+        parent_id = prepared.parent.id if prepared.parent else None
         issue = github.create_issue(
-            prepared.repository_id, ticket.title, ticket.body, prepared.type_id, prepared.parent_id
+            prepared.repository_id, ticket.title, ticket.body, prepared.type_id, parent_id
         )
         item_id = github.add_to_project(prepared.project_id, issue["id"])
     else:
@@ -85,8 +97,9 @@ def differences(prepared: Prepared, item: dict) -> list[str]:
         found.append("Texte : différent de celui du fichier.")
     if prepared.type_id and item["type"] != ticket.type:
         found.append(f"Type : « {item['type']} » sur GitHub, « {ticket.type} » attendu.")
-    if ticket.parent and item["parent"] != ticket.parent:
-        found.append(f"Parent : #{item['parent']} sur GitHub, #{ticket.parent} attendu.")
+    # GitHub ne distingue pas les majuscules dans le nom d'un dépôt.
+    if prepared.parent and (item["parent"] or "").lower() != prepared.parent.address.lower():
+        found.append(f"Parent : {item['parent'] or 'aucun'} sur GitHub, {prepared.parent.address} attendu.")
     for name, value in ticket.fields.items():
         expected = _comparable(value)
         actual = item["fields"].get(name)

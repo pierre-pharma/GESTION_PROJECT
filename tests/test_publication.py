@@ -5,14 +5,14 @@ import unittest
 from unittest import mock
 
 from outils import publication
-from outils.publication import Prepared, create, differences, field_value, prepare
+from outils.publication import Parent, Prepared, create, differences, field_value, prepare
 from outils.tickets import Ticket, TicketError
 
 SIZE = {"type": "SINGLE_SELECT", "options": [{"id": "o1", "name": "S"}, {"id": "o2", "name": "M"}]}
 PARTS = {"type": "MULTI_SELECT", "options": [{"id": "p1", "name": "Back"}, {"id": "p2", "name": "Admin"}]}
 START = {"type": "DATE", "options": []}
 
-CONFIG = {"owner": "Organisation", "repositories": [{"name": "BACK"}]}
+CONFIG = {"owner": "Organisation", "repositories": [{"name": "BACK"}, {"name": "ADMIN"}]}
 PROJECT = {
     "id": "P1",
     "fields": {
@@ -54,10 +54,10 @@ def make_item(**overrides) -> dict:
     return item
 
 
-def sent(ticket: Ticket, type_id: str | None = "T1") -> Prepared:
+def sent(ticket: Ticket, type_id: str | None = "T1", parent: Parent | None = None) -> Prepared:
     """Le ticket tel qu'il est parti : avec un type si son dépôt est dans une organisation."""
     repository_id, type_id = ("R1", type_id) if ticket.repository else (None, None)
-    return Prepared(ticket, "P1", ticket.repository, repository_id, type_id, None, [])
+    return Prepared(ticket, "P1", ticket.repository, repository_id, type_id, parent, [])
 
 
 class SimulatedGitHubTest(unittest.TestCase):
@@ -67,8 +67,12 @@ class SimulatedGitHubTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.github.read_repository_id.return_value = "R1"
         self.github.read_issue_types.return_value = {"Bug": "T1", "Task": "T2"}
-        self.github.read_issue_id.return_value = "I12"
-        self.github.create_issue.return_value = {"id": "I1", "number": 13, "url": "https://exemple.fr/13"}
+        self.github.read_issue.return_value = {"id": "I12", "title": "Refondre les commandes"}
+        self.github.create_issue.return_value = {
+            "id": "I1",
+            "number": 13,
+            "url": "https://exemple.invalid/13",
+        }
         self.github.add_to_project.return_value = "IT1"
         self.github.add_draft.return_value = "IT2"
 
@@ -81,10 +85,16 @@ class PrepareTest(SimulatedGitHubTest):
     def test_resout_depot_type_parent_et_options_sans_rien_ecrire(self):
         prepared = prepare(make_ticket(repository="back", parent=12), CONFIG, PROJECT)
         self.assertEqual(prepared.repository, "BACK")
-        self.assertEqual((prepared.repository_id, prepared.type_id, prepared.parent_id), ("R1", "T1", "I12"))
-        self.github.read_issue_id.assert_called_once_with("Organisation", "BACK", 12)
+        self.assertEqual((prepared.repository_id, prepared.type_id), ("R1", "T1"))
+        self.assertEqual(prepared.parent, Parent("I12", "BACK#12", "Refondre les commandes"))
+        self.github.read_issue.assert_called_once_with("Organisation", "BACK", 12)
         self.assertEqual(prepared.values, VALUES)
         self.assert_nothing_written()
+
+    def test_cherche_le_parent_dans_le_depot_qu_il_nomme(self):
+        prepared = prepare(make_ticket(parent="admin#12"), CONFIG, PROJECT)
+        self.github.read_issue.assert_called_once_with("Organisation", "ADMIN", 12)
+        self.assertEqual((prepared.repository, prepared.parent.address), ("BACK", "ADMIN#12"))
 
     def test_refuse_un_type_absent_de_l_organisation_avant_toute_ecriture(self):
         self.github.read_issue_types.return_value = {"Task": "T2"}
@@ -162,8 +172,13 @@ class DifferencesTest(unittest.TestCase):
         self.assertEqual(differences(sent(make_ticket(), type_id=None), make_item(type=None)), [])
 
     def test_controle_le_parent(self):
-        found = differences(sent(make_ticket(parent=12)), make_item(parent=None))
-        self.assertEqual(found, ["Parent : #None sur GitHub, #12 attendu."])
+        prepared = sent(make_ticket(parent=12), parent=Parent("I12", "BACK#12", "Refondre les commandes"))
+        self.assertEqual(differences(prepared, make_item(parent="back#12")), [])
+        found = differences(prepared, make_item(parent=None))
+        self.assertEqual(found, ["Parent : aucun sur GitHub, BACK#12 attendu."])
+        # Le même numéro dans un autre dépôt est un autre ticket.
+        found = differences(prepared, make_item(parent="ADMIN#12"))
+        self.assertEqual(found, ["Parent : ADMIN#12 sur GitHub, BACK#12 attendu."])
 
 
 if __name__ == "__main__":
