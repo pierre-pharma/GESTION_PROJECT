@@ -76,6 +76,7 @@ class SimulatedGitHubTest(unittest.TestCase):
             "url": "https://exemple.invalid/13",
         }
         self.github.add_to_project.return_value = "IT1"
+        self.github.find_project_item.return_value = None
         self.github.add_draft.return_value = "IT2"
 
     def assert_nothing_written(self):
@@ -151,6 +152,26 @@ class CreateTest(SimulatedGitHubTest):
         created = create(prepare(make_ticket(), CONFIG, PROJECT))
         self.assertEqual((created.item_id, created.url), (None, "https://exemple.invalid/13"))
         self.assertEqual(created.failures[1], "Champs non remplis : Taille, Parties, Début.")
+        self.github.set_field_value.assert_not_called()
+
+    def test_retrouve_le_ticket_qu_un_automatisme_a_deja_ajoute_au_projet(self):
+        self.github.add_to_project.side_effect = GitHubError(
+            "GitHub refuse la requête : Content already exists in this project."
+        )
+        self.github.find_project_item.return_value = "IT9"
+        created = create(prepare(make_ticket(), CONFIG, PROJECT))
+        self.assertEqual(created, Created("IT9", "https://exemple.invalid/13", []))
+        self.github.find_project_item.assert_called_once_with("P1", "I1")
+        self.assertEqual(
+            self.github.set_field_value.mock_calls,
+            [mock.call("P1", "IT9", field_id, value) for _, field_id, value in VALUES],
+        )
+
+    def test_garde_le_refus_de_l_ajout_quand_la_recherche_du_ticket_echoue(self):
+        self.github.add_to_project.side_effect = REFUSAL
+        self.github.find_project_item.side_effect = REFUSAL
+        created = create(prepare(make_ticket(), CONFIG, PROJECT))
+        self.assertEqual((created.item_id, created.failures[0]), (None, f"Ajout au projet : {REFUSAL}"))
         self.github.set_field_value.assert_not_called()
 
     def test_ne_parle_pas_de_champs_quand_le_ticket_n_en_a_pas(self):

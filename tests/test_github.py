@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from outils import github
-from outils.github import GitHubError, graphql, read_issue, read_issue_types, read_item
+from outils.github import GitHubError, find_project_item, graphql, read_issue, read_issue_types, read_item
 
 
 def gh_answers(stdout: dict | None = None, returncode: int = 0, stderr: bytes = b""):
@@ -93,6 +93,30 @@ class ReadIssueTest(unittest.TestCase):
     def test_signale_un_ticket_introuvable(self):
         with self.assertRaisesRegex(GitHubError, "Ticket #12 introuvable dans mon-api"):
             self.read(None)
+
+
+class FindProjectItemTest(unittest.TestCase):
+    def find(self, node: dict | None) -> str | None:
+        with mock.patch.object(github, "graphql", return_value={"node": node}) as request:
+            found = find_project_item("P1", "I13")
+        self.assertEqual(request.call_args.kwargs, {"content": "I13"})
+        return found
+
+    def test_trouve_la_tache_du_projet_parmi_celles_du_ticket(self):
+        items = [
+            {"id": "IT8", "project": {"id": "P2"}},
+            # Une entrée de la liste peut arriver vide : elle est ignorée.
+            None,
+            {"id": "IT9", "project": {"id": "P1"}},
+        ]
+        self.assertEqual(self.find({"projectItems": {"nodes": items}}), "IT9")
+
+    def test_ne_trouve_rien_quand_le_ticket_n_est_pas_dans_le_projet(self):
+        other = {"projectItems": {"nodes": [{"id": "IT8", "project": {"id": "P2"}}]}}
+        # Un ticket d'un autre projet, un ticket sans projet, puis un identifiant que GitHub ne connaît pas.
+        for node in (other, {"projectItems": {"nodes": []}}, None):
+            with self.subTest(node):
+                self.assertIsNone(self.find(node))
 
 
 class ReadItemTest(unittest.TestCase):
