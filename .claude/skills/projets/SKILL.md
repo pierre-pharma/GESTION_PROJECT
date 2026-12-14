@@ -19,7 +19,8 @@ d'un projet réel, ni écrire le nom d'une organisation, d'un dépôt ou d'un pr
 2. Copier `projets/exemple.toml` et `projets/exemple.md` sous le nouveau nom, puis adapter : `owner`,
    `title`, `description`, `readme`, un `[[repositories]]` par dépôt, les champs propres au projet (Domaine,
    Parties dans l'exemple), `[tickets] required_fields`, le README.
-3. `python projets.py appliquer <nom> --essai`, montrer le plan à la personne.
+3. `python projets.py appliquer <nom> --essai`, montrer le plan à la personne. Tant que le projet n'existe pas,
+   c'est une prévision, d'après ce que GitHub met dans un projet neuf.
 4. Sur son accord : `python projets.py appliquer <nom>`. L'outil crée le projet (ou le retrouve par son titre),
    l'aligne, le relit, et donne le numéro : l'écrire en `number` dans le `.toml`.
 5. Lui donner les réglages à faire dans le navigateur (plus bas).
@@ -40,7 +41,7 @@ Pour un simple contrôle : `python projets.py etat <nom>` (ce qui est sur GitHub
   gardés et signalés en « Remarque ». Une suppression se fait par la personne, dans le navigateur.
 - **Renommer, c'est `replaces`** : `{ name = "À faire", …, replaces = "Todo" }`. L'option garde son
   identifiant, donc les valeurs des tâches et les automatismes qui la visent. Changer simplement le nom
-  créerait une option neuve et ferait disparaître l'ancienne avec ses valeurs.
+  créerait une option neuve et vide à côté de l'ancienne, qui garderait les tâches.
 - **Un champ dont le type change arrête l'outil** : c'est à trancher avec la personne.
 - Le champ `Status` existe dans tout projet : le décrire dans `[[fields]]` règle ses options.
 

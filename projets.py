@@ -22,6 +22,7 @@ FIELD_TYPE_LABELS = {
     "ITERATION": "itération",
 }
 LAYOUT_LABELS = {"BOARD": "kanban", "TABLE": "tableau", "ROADMAP": "frise"}
+UP_TO_DATE = "Le projet correspond déjà à sa configuration."
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -100,7 +101,7 @@ def apply_configuration(config: dict, name: str, dry_run: bool) -> int:
         number = github.find_project_number(owner, config["title"])
         if number is None and dry_run:
             print(f"Le projet « {config['title']} » n'existe pas : il sera créé, puis configuré.")
-            print("Relancer --essai après sa création pour voir le détail.")
+            show_plan(plan.build(config, plan.new_project(config["title"])))
             return 0
         if number is None:
             number = github.create_project(github.read_owner_id(owner), config["title"])
@@ -109,17 +110,14 @@ def apply_configuration(config: dict, name: str, dry_run: bool) -> int:
 
     project = github.read_project(owner, number)
     result = plan.build(config, project)
-    for note in result.notes:
-        print(f"Remarque : {note}")
-    if not result.actions:
-        print("Le projet correspond déjà à sa configuration.")
-        return 0
-
-    print("À faire :" if dry_run else "Application :")
     if dry_run:
-        for action in result.actions:
-            print(f"  {action.description}")
+        show_plan(result)
         return 0
+    show_notes(result)
+    if not result.actions:
+        print(UP_TO_DATE)
+        return 0
+    print("Application :")
     application.apply(result, owner, project, lambda description: print(f"  fait : {description}"))
 
     # Relecture : ce qui a été écrit doit maintenant correspondre.
@@ -131,6 +129,18 @@ def apply_configuration(config: dict, name: str, dry_run: bool) -> int:
         return 1
     print("Relu sur GitHub : le projet correspond à sa configuration.")
     return 0
+
+
+def show_plan(result: plan.Plan) -> None:
+    show_notes(result)
+    print("À faire :" if result.actions else UP_TO_DATE)
+    for action in result.actions:
+        print(f"  {action.description}")
+
+
+def show_notes(result: plan.Plan) -> None:
+    for note in result.notes:
+        print(f"Remarque : {note}")
 
 
 def create_ticket(path: Path, dry_run: bool) -> int:
@@ -165,17 +175,20 @@ def create_ticket(path: Path, dry_run: bool) -> int:
     else:
         where = f"issue dans {prepared.repository}, sans type (un compte personnel n'en a pas)"
     print(f"Ticket conforme : {where}, projet « {project['title']} ».")
+    if prepared.parent:
+        print(f"Ticket parent : {prepared.parent.address}, « {prepared.parent.title} ».")
     if dry_run:
         print("Rien n'a été créé (--essai).")
         return 0
 
-    item = github.read_item(publication.create(prepared))
-    address = item["url"] or f"{project['url']} (tâche « {ticket.title} »)"
-    found = publication.differences(prepared, item)
+    created = publication.create(prepared)
+    address = created.url or f"{project['url']} (tâche « {ticket.title} »)"
+    found = publication.verify(prepared, created)
     if found:
-        print(f"Créé, mais GitHub ne garde pas exactement le ticket : {address}", file=sys.stderr)
+        print(f"Créé, mais incomplet ou différent sur GitHub : {address}", file=sys.stderr)
         for difference in found:
             print(f"  {difference}", file=sys.stderr)
+        print("Ne pas relancer la commande (doublon) : corriger le ticket sur GitHub.", file=sys.stderr)
         return 1
     print(f"Créé et relu sur GitHub : {address}")
     return 0

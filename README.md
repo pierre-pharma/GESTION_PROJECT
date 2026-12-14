@@ -43,7 +43,8 @@ Toujours `--essai` avant d'écrire.
    `projets/mon-projet.md`), puis les adapter : propriétaire, titre, dépôts (un ou plusieurs), champs propres
    au projet, champs obligatoires des tickets, et `readme` vers le nouveau `.md`.
 2. Sans `number`, l'outil retrouve le projet par son titre, ou le crée, et donne le numéro à reporter.
-3. `appliquer --essai`, puis `appliquer`.
+3. `appliquer --essai`, puis `appliquer`. Pour un projet qui n'existe pas encore, `--essai` donne le détail
+   prévu, d'après ce que GitHub met dans un projet neuf.
 4. Finir dans le navigateur (section suivante).
 
 **Les configurations des projets restent sur le poste** : git ignore `projets/`, sauf l'exemple. Le dépôt
@@ -62,23 +63,25 @@ L'API de GitHub ne permet pas de régler :
 
 Un fichier Markdown dans `brouillons/` (non suivi par git), précédé d'un en-tête TOML entre deux lignes
 `+++` : projet, dépôt (absent : une tâche du projet, sans dépôt), type (`Bug`, `Feature`, `Task`), titre,
-parent éventuel, et les champs. La skill `tickets` décrit la forme complète, avec un exemple.
+parent éventuel (`parent = 12`, ou `parent = "mon-api#12"` s'il est dans un autre dépôt du projet), et les
+champs. La skill `tickets` décrit la forme complète, avec un exemple.
 
 Le contrôle refuse un ticket :
 
 - dont l'en-tête est incomplet ou mal formé, ou dont le dépôt n'est pas lié au projet ;
-- dont le titre fait moins de 10 ou plus de 90 caractères, commence par une minuscule, finit par un point ou
-  porte son type ;
+- dont le titre fait moins de 10 ou plus de 90 caractères, commence par une minuscule (sauf une citation),
+  finit par un point ou porte son type ;
 - dont les sections ne sont pas celles de son type, dans l'ordre, sans section obligatoire vide ; dont les
   critères d'acceptation (ou « Fait quand ») ne sont pas des cases à cocher ;
 - qui contient un tiret cadratin, « e-mail » ou « ... » (hors code), une adresse email (hors exemples
-  neutres) ou un numéro de téléphone ;
+  neutres), un numéro de téléphone, ou une clé ou un jeton de forme connue ;
 - dont un champ obligatoire manque (`[tickets] required_fields`), dont une valeur n'existe pas dans le
   projet, ou dont une date ne s'écrit pas `AAAA-MM-JJ`.
 
 Avant de créer, l'outil vérifie que les champs du projet sur GitHub suivent sa configuration, et résout tout
 ce qu'il lit (dépôt, type, parent) : un ticket qui ne peut pas être créé en entier n'est pas créé du tout.
-Après, il le relit et signale tout écart.
+Après, il le relit et signale tout écart. Si GitHub refuse une écriture alors que le ticket existe déjà, l'outil
+donne son adresse et ce qui lui manque : le compléter sur GitHub, sans relancer la commande.
 
 Dans une organisation, l'issue reçoit son type GitHub (`Bug`, `Feature`, `Task`). Un compte personnel n'a pas
 de types : l'issue est créée sans type, mais suit toujours la forme du sien.

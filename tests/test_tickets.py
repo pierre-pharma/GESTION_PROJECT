@@ -1,10 +1,13 @@
 """La lecture et le contrôle d'un ticket : tout ce qui sort du cadre est refusé avant la création."""
 
 import datetime
+import tempfile
+import time
 import unittest
+from pathlib import Path
 
 from outils.configuration import check as check_configuration
-from outils.tickets import TicketError, check, parse
+from outils.tickets import TicketError, check, parent_reference, parse, read
 
 
 def select(name: str, *options: str, field_type: str = "SINGLE_SELECT") -> dict:
@@ -89,6 +92,28 @@ def mentions(errors: list[str], fragment: str) -> bool:
     return any(fragment in error for error in errors)
 
 
+class ReadTest(unittest.TestCase):
+    def read(self, encoding: str):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sujet.md"
+            path.write_text(HEADER + BUG_BODY, encoding=encoding)
+            return read(path)
+
+    def test_lit_un_fichier_avec_ou_sans_marque_d_encodage(self):
+        self.assertEqual(self.read("utf-8-sig"), self.read("utf-8"))
+
+    def test_refuse_un_fichier_absent_ou_un_dossier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for path in (Path(directory), Path(directory) / "absent.md"):
+                with self.subTest(path), self.assertRaisesRegex(TicketError, "Fichier introuvable"):
+                    read(path)
+
+    def test_refuse_un_fichier_qui_n_est_pas_en_utf_8(self):
+        for encoding in ("utf-16", "cp1252"):
+            with self.subTest(encoding), self.assertRaisesRegex(TicketError, "pas enregistré en UTF-8"):
+                self.read(encoding)
+
+
 class ParseTest(unittest.TestCase):
     def test_lit_l_en_tete_et_le_texte(self):
         ticket = make_ticket()
@@ -142,6 +167,20 @@ class CheckTest(unittest.TestCase):
     def test_refuse_un_parent_sans_depot(self):
         self.assertTrue(mentions(errors_for(repository=None, parent=3), "parent demande un dépôt"))
 
+    def test_accepte_un_parent_du_meme_depot_ou_d_un_autre(self):
+        self.assertEqual(errors_for(parent=12), [])
+        self.assertEqual(errors_for(parent="mon-api#12"), [])
+        ticket = make_ticket()
+        ticket.parent = 12
+        self.assertEqual(parent_reference(ticket), ("mon-site", 12))
+        ticket.parent = "mon-api#12"
+        self.assertEqual(parent_reference(ticket), ("mon-api", 12))
+
+    def test_refuse_un_parent_mal_ecrit_ou_hors_du_projet(self):
+        for written in (0, -1, True, 1.5, "12", "#12", "mon-api#0", "mon-organisation/mon-api#12"):
+            self.assertTrue(mentions(errors_for(parent=written), "La clé « parent »"), written)
+        self.assertTrue(mentions(errors_for(parent="autre#12"), "Dépôt du parent « autre » absent du projet"))
+
     def test_regle_le_titre(self):
         self.assertIn("Titre de 6 caractères : entre 10 et 90.", errors_for(title="Erreur"))
         self.assertIn("Le titre commence par une majuscule.", errors_for(title="le tri ignore l'année"))
@@ -150,6 +189,8 @@ class CheckTest(unittest.TestCase):
             "Le type se donne par « type », pas dans le titre.",
             errors_for(title="[Bug] Le tri ignore l'année"),
         )
+        # Une citation garde son écriture.
+        self.assertEqual(errors_for(title="« à faire » n'apparaît plus dans la liste"), [])
 
     def test_exige_les_sections_du_type(self):
         body = BUG_BODY.replace("## Résultat attendu\nUn tri chronologique complet.\n", "")
@@ -198,6 +239,50 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(mentions(errors, "jean.martin@societe.invalid"))
         self.assertTrue(mentions(errors, "Numéro de téléphone"))
         self.assertEqual(errors_with(extra="\n## Références\nCompte camille@test.fr\n"), [])
+
+    def test_refuse_les_secrets_sans_les_recopier(self):
+        # Assemblés ici : écrits d'un bloc, ils passeraient pour de vrais secrets publiés.
+        secrets = (
+            "ghp_" + "a1" * 18,
+            "sk-" + "a1" * 12,
+            "AKIA" + "A1" * 8,
+            "-----BEGIN RSA " + "PRIVATE KEY-----",
+            "base://compte:" + "motdepasse@serveur",
+        )
+        for secret in secrets:
+            errors = errors_with(extra=f"\n## Journaux\n```\n{secret}\n```\n")
+            self.assertTrue(mentions(errors, "aucun secret dans un ticket"), secret)
+            self.assertFalse(mentions(errors, secret))
+        for harmless in (
+            "base://compte:***@serveur",
+            "https://exemple.invalid:8080/a",
+            "sk-chargement-de-la-liste-des-commandes",
+            "task-sk-a1b2c3d4e5f6g7h8i9j0",
+        ):
+            self.assertEqual(errors_with(extra=f"\n## Journaux\n{harmless}\n"), [], harmless)
+
+    def test_controle_vite_un_long_extrait_sans_espace(self):
+        start = time.perf_counter()
+        for block in ("a" * 60_000, "a." * 30_000):
+            self.assertEqual(errors_with(extra=f"\n## Journaux\n```\n{block}\n```\n"), [])
+        # Une borne large : le contrôle prend une fraction de seconde, contre plus de dix sans limite.
+        self.assertLess(time.perf_counter() - start, 5)
+
+    def test_refuse_une_valeur_mal_formee_sans_s_interrompre(self):
+        ticket = make_ticket()
+        for written in ([["API"]], [{"name": "API"}], [], ["API", "API"]):
+            ticket.fields["Parties"] = written
+            self.assertTrue(mentions(check(ticket, CONFIG), "Champ « Parties » : une liste"), written)
+
+    def test_refuse_un_nombre_que_github_ne_connait_pas(self):
+        config = {**CONFIG, "fields": [*CONFIG["fields"], {"name": "Points", "type": "NUMBER"}]}
+        ticket = make_ticket()
+        for written in (3, 0.5):
+            ticket.fields["Points"] = written
+            self.assertEqual(check(ticket, config), [])
+        for written in (float("inf"), float("nan"), True, "3"):
+            ticket.fields["Points"] = written
+            self.assertIn("Champ « Points » : un nombre.", check(ticket, config), written)
 
     def test_controle_les_champs_contre_la_configuration(self):
         ticket = make_ticket()
