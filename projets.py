@@ -171,13 +171,14 @@ def create_ticket(path: Path, dry_run: bool) -> int:
         print("Rien n'a été créé (--essai).")
         return 0
 
-    item = github.read_item(publication.create(prepared))
-    address = item["url"] or f"{project['url']} (tâche « {ticket.title} »)"
-    found = publication.differences(prepared, item)
+    created = publication.create(prepared)
+    address = created.url or f"{project['url']} (tâche « {ticket.title} »)"
+    found = publication.verify(prepared, created)
     if found:
-        print(f"Créé, mais GitHub ne garde pas exactement le ticket : {address}", file=sys.stderr)
+        print(f"Créé, mais incomplet ou différent sur GitHub : {address}", file=sys.stderr)
         for difference in found:
             print(f"  {difference}", file=sys.stderr)
+        print("Ne pas relancer la commande (doublon) : corriger le ticket sur GitHub.", file=sys.stderr)
         return 1
     print(f"Créé et relu sur GitHub : {address}")
     return 0

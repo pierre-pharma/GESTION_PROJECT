@@ -133,8 +133,12 @@ titre du parent trouvé : vérifier que c'est le bon.
    La sortie doit finir par « Créé et relu sur GitHub : <adresse> ».
 4. Donner l'adresse à la personne, puis supprimer le brouillon.
 
-**Si la relecture signale un écart**, le ticket existe déjà : ne pas relancer la commande (ce serait un
-doublon). Corriger l'écart sur GitHub, le relire, et dire à la personne ce qui a été corrigé.
+**Si la sortie dit « Créé, mais incomplet ou différent »**, le ticket existe déjà : ne pas relancer la commande
+(ce serait un doublon). Corriger sur GitHub ce qu'elle signale (un champ, l'ajout au projet), le relire, et dire
+à la personne ce qui a été corrigé.
+
+**Si elle s'arrête sur une erreur sans donner d'adresse**, chercher le ticket par son titre avant de relancer :
+une coupure peut avoir caché la réponse de GitHub.
 
 ## Exemple complet
 

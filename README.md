@@ -79,7 +79,8 @@ Le contrôle refuse un ticket :
 
 Avant de créer, l'outil vérifie que les champs du projet sur GitHub suivent sa configuration, et résout tout
 ce qu'il lit (dépôt, type, parent) : un ticket qui ne peut pas être créé en entier n'est pas créé du tout.
-Après, il le relit et signale tout écart.
+Après, il le relit et signale tout écart. Si GitHub refuse une écriture alors que le ticket existe déjà, l'outil
+donne son adresse et ce qui lui manque : le compléter sur GitHub, sans relancer la commande.
 
 Dans une organisation, l'issue reçoit son type GitHub (`Bug`, `Feature`, `Task`). Un compte personnel n'a pas
 de types : l'issue est créée sans type, mais suit toujours la forme du sien.

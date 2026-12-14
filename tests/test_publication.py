@@ -5,7 +5,8 @@ import unittest
 from unittest import mock
 
 from outils import publication
-from outils.publication import Parent, Prepared, create, differences, field_value, prepare
+from outils.github import GitHubError
+from outils.publication import Created, Parent, Prepared, create, differences, field_value, prepare, verify
 from outils.tickets import Ticket, TicketError
 
 SIZE = {"type": "SINGLE_SELECT", "options": [{"id": "o1", "name": "S"}, {"id": "o2", "name": "M"}]}
@@ -13,6 +14,7 @@ PARTS = {"type": "MULTI_SELECT", "options": [{"id": "p1", "name": "Back"}, {"id"
 START = {"type": "DATE", "options": []}
 
 CONFIG = {"owner": "Organisation", "repositories": [{"name": "BACK"}, {"name": "ADMIN"}]}
+REFUSAL = GitHubError("GitHub refuse la requête : panne.")
 PROJECT = {
     "id": "P1",
     "fields": {
@@ -119,8 +121,8 @@ class PrepareTest(SimulatedGitHubTest):
 
 class CreateTest(SimulatedGitHubTest):
     def test_cree_l_issue_l_ajoute_au_projet_puis_remplit_ses_champs(self):
-        item_id = create(prepare(make_ticket(parent=12), CONFIG, PROJECT))
-        self.assertEqual(item_id, "IT1")
+        created = create(prepare(make_ticket(parent=12), CONFIG, PROJECT))
+        self.assertEqual(created, Created("IT1", "https://exemple.invalid/13", []))
         writes = [call for call in self.github.mock_calls if not call[0].startswith("read_")]
         ticket = make_ticket()
         self.assertEqual(
@@ -134,10 +136,61 @@ class CreateTest(SimulatedGitHubTest):
 
     def test_cree_une_tache_sans_depot_dans_le_projet(self):
         ticket = make_ticket(repository=None)
-        self.assertEqual(create(prepare(ticket, CONFIG, PROJECT)), "IT2")
+        self.assertEqual(create(prepare(ticket, CONFIG, PROJECT)), Created("IT2", None, []))
         self.github.add_draft.assert_called_once_with("P1", ticket.title, ticket.body)
         self.github.create_issue.assert_not_called()
         self.assertEqual(self.github.set_field_value.call_count, len(VALUES))
+
+    def test_une_creation_refusee_se_leve_car_rien_n_existe(self):
+        self.github.create_issue.side_effect = REFUSAL
+        with self.assertRaises(GitHubError):
+            create(prepare(make_ticket(), CONFIG, PROJECT))
+
+    def test_garde_l_adresse_du_ticket_que_le_projet_refuse(self):
+        self.github.add_to_project.side_effect = REFUSAL
+        created = create(prepare(make_ticket(), CONFIG, PROJECT))
+        self.assertEqual((created.item_id, created.url), (None, "https://exemple.invalid/13"))
+        self.assertEqual(created.failures[1], "Champs non remplis : Taille, Parties, Début.")
+        self.github.set_field_value.assert_not_called()
+
+    def test_ne_parle_pas_de_champs_quand_le_ticket_n_en_a_pas(self):
+        self.github.add_to_project.side_effect = REFUSAL
+        created = create(prepare(make_ticket(fields={}), CONFIG, PROJECT))
+        self.assertEqual(created.failures, [f"Ajout au projet : {REFUSAL}"])
+
+    def test_un_champ_refuse_n_empeche_pas_les_suivants(self):
+        self.github.set_field_value.side_effect = [REFUSAL, None, None]
+        created = create(prepare(make_ticket(), CONFIG, PROJECT))
+        self.assertEqual(created.item_id, "IT1")
+        self.assertEqual(created.failures, [f"Écriture du champ « Taille » : {REFUSAL}"])
+        self.assertEqual(self.github.set_field_value.call_count, len(VALUES))
+
+
+class VerifyTest(SimulatedGitHubTest):
+    def test_ne_releve_rien_sur_un_ticket_conforme(self):
+        self.github.read_item.return_value = make_item()
+        self.assertEqual(verify(sent(make_ticket()), Created("IT1", None, [])), [])
+
+    def test_explique_un_ecart_par_le_refus_de_github(self):
+        self.github.read_item.return_value = make_item(fields={**make_item()["fields"], "Taille": None})
+        found = verify(sent(make_ticket()), Created("IT1", None, ["Écriture du champ « Taille » : panne."]))
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[1], "Écriture du champ « Taille » : panne.")
+
+    def test_la_relecture_fait_foi_si_l_ecriture_est_passee_malgre_le_refus(self):
+        self.github.read_item.return_value = make_item()
+        self.assertEqual(verify(sent(make_ticket()), Created("IT1", None, ["Écriture : panne."])), [])
+
+    def test_dit_que_la_relecture_est_impossible(self):
+        self.github.read_item.side_effect = REFUSAL
+        found = verify(sent(make_ticket()), Created("IT1", None, []))
+        self.assertEqual(found, [f"Relecture impossible : {REFUSAL}"])
+
+    def test_ne_relit_pas_un_ticket_absent_du_projet(self):
+        created = Created(None, "https://exemple.invalid/13", ["Ajout au projet : panne."])
+        found = verify(sent(make_ticket()), created)
+        self.assertEqual(found, ["Ajout au projet : panne."])
+        self.github.read_item.assert_not_called()
 
 
 class FieldValueTest(unittest.TestCase):

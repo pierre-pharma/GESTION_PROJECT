@@ -1,12 +1,14 @@
 """Création d'un ticket sur GitHub, puis relecture : ce que GitHub garde doit être exactement le ticket.
 
 Tout ce qui se lit (dépôt, type, parent, options des champs) est résolu AVANT la première écriture : un ticket
-qui ne peut pas être créé en entier n'est pas créé du tout."""
+qui ne peut pas être créé en entier n'est pas créé du tout. Si GitHub refuse quand même une écriture en
+route, le ticket existe déjà : le refus est noté, pas levé, pour que personne ne le crée deux fois."""
 
 import datetime
 from dataclasses import dataclass
 
 from outils import github
+from outils.github import GitHubError
 from outils.plan import normalize_text
 from outils.tickets import Ticket, TicketError, parent_reference
 
@@ -29,6 +31,15 @@ class Prepared:
     parent: Parent | None
     # Pour chaque champ : son nom, son identifiant, puis la valeur telle que GitHub l'attend.
     values: list[tuple[str, str, dict]]
+
+
+@dataclass
+class Created:
+    """Ce qui existe sur GitHub après l'envoi, et les écritures refusées une fois le ticket créé."""
+
+    item_id: str | None
+    url: str | None
+    failures: list[str]
 
 
 def prepare(ticket: Ticket, config: dict, project: dict) -> Prepared:
@@ -71,20 +82,46 @@ def field_value(field: dict, value) -> dict:
     return {"text": value}
 
 
-def create(prepared: Prepared) -> str:
-    """Crée le ticket et remplit ses champs. Rend l'identifiant de sa tâche dans le projet."""
+def create(prepared: Prepared) -> Created:
+    """Crée le ticket et remplit ses champs. Seule la création elle-même peut lever une erreur."""
     ticket = prepared.ticket
+    url = None
     if prepared.repository_id:
         parent_id = prepared.parent.id if prepared.parent else None
         issue = github.create_issue(
             prepared.repository_id, ticket.title, ticket.body, prepared.type_id, parent_id
         )
-        item_id = github.add_to_project(prepared.project_id, issue["id"])
+        url = issue["url"]
+        try:
+            item_id = github.add_to_project(prepared.project_id, issue["id"])
+        except GitHubError as error:
+            failures = [f"Ajout au projet : {error}"]
+            if prepared.values:
+                names = ", ".join(name for name, _, _ in prepared.values)
+                failures.append(f"Champs non remplis : {names}.")
+            return Created(None, url, failures)
     else:
         item_id = github.add_draft(prepared.project_id, ticket.title, ticket.body)
-    for _, field_id, value in prepared.values:
-        github.set_field_value(prepared.project_id, item_id, field_id, value)
-    return item_id
+    failures = []
+    for name, field_id, value in prepared.values:
+        try:
+            github.set_field_value(prepared.project_id, item_id, field_id, value)
+        except GitHubError as error:
+            failures.append(f"Écriture du champ « {name} » : {error}")
+    return Created(item_id, url, failures)
+
+
+def verify(prepared: Prepared, created: Created) -> list[str]:
+    """Relit le ticket : ce qui manque ou diffère sur GitHub, puis les refus qui l'expliquent. Une liste vide
+    veut dire conforme : la relecture fait foi, même si une écriture a semblé échouer."""
+    if created.item_id is None:
+        return created.failures
+    try:
+        item = github.read_item(created.item_id)
+    except GitHubError as error:
+        return [*created.failures, f"Relecture impossible : {error}"]
+    found = differences(prepared, item)
+    return [*found, *created.failures] if found else []
 
 
 def differences(prepared: Prepared, item: dict) -> list[str]:
