@@ -1,6 +1,8 @@
 """Le contrôle de la configuration : une erreur se dit avant le premier appel à GitHub."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from outils.configuration import ConfigurationError, check, load
 
@@ -50,6 +52,44 @@ class ConfigurationTest(unittest.TestCase):
         view = {"name": "Planning", "layout": "ROADMAP", "fields": ["Title"]}
         with self.assertRaisesRegex(ConfigurationError, "frise"):
             check(make_config(views=[view]))
+
+    def test_lit_un_fichier_avec_marque_d_encodage_et_refuse_un_autre_encodage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "projet.toml"
+            text = 'owner = "mon-organisation"\ntitle = "Été"\n'
+            path.write_text(text, encoding="utf-8-sig")
+            self.assertEqual(load("projet", Path(directory))["title"], "Été")
+            path.write_text(text, encoding="utf-16")
+            with self.assertRaisesRegex(ConfigurationError, "pas enregistré en UTF-8"):
+                load("projet", Path(directory))
+
+    def test_signale_un_readme_introuvable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for readme in ("absent.md", "."):
+                text = f'owner = "mon-organisation"\ntitle = "Projet"\nreadme = "{readme}"\n'
+                (Path(directory) / "projet.toml").write_text(text, encoding="utf-8")
+                with self.subTest(readme), self.assertRaisesRegex(ConfigurationError, "README introuvable"):
+                    load("projet", Path(directory))
+
+    def test_signale_une_cle_mal_ecrite_sans_s_interrompre(self):
+        select = {"name": "Priorité", "type": "SINGLE_SELECT"}
+        cases = [
+            ({"repositories": ["mon-api"]}, "« repositories » : elle s'écrit en blocs"),
+            ({"fields": {"name": "Priorité"}}, "« fields » : elle s'écrit en blocs"),
+            ({"views": "Liste"}, "« views » : elle s'écrit en blocs"),
+            ({"repositories": [{"name": 12}]}, "Dépôt : « name » s'écrit entre guillemets"),
+            ({"description": 12}, "Projet : « description » s'écrit entre guillemets"),
+            ({"fields": [{"name": "Priorité", "type": ["DATE"]}]}, "« type » s'écrit entre guillemets"),
+            ({"fields": [{**select, "options": ["Haute"]}]}, "une option s'écrit"),
+            ({"fields": [{**select, "options": [{"name": 1, "color": "RED"}]}]}, "« name » s'écrit entre"),
+            ({"views": [{"name": "Liste", "layout": ["TABLE"]}]}, "« layout » s'écrit entre guillemets"),
+            ({"views": [{"name": "Liste", "layout": "TABLE", "fields": "Title"}]}, "liste de noms de champs"),
+            ({"tickets": {"required_fields": "Status"}}, "liste de noms de champs"),
+            ({"tickets": ["Status"]}, "liste de noms de champs"),
+        ]
+        for overrides, expected in cases:
+            with self.subTest(overrides), self.assertRaisesRegex(ConfigurationError, expected):
+                check(make_config(**overrides))
 
     def test_refuse_un_champ_obligatoire_qui_n_est_pas_configure(self):
         config = make_config(tickets={"required_fields": ["Priorité"]})

@@ -41,6 +41,19 @@ class GraphqlTest(unittest.TestCase):
             "GitHub refuse la requête : To get started with GitHub CLI, please run: gh auth login.",
         )
 
+    def test_cite_gh_quand_github_repond_par_une_page_web(self):
+        result = subprocess.CompletedProcess([], 1, b"<html>Bad Gateway</html>", b"gh: HTTP 502\n")
+        with mock.patch.object(github.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(GitHubError, "gh: HTTP 502"):
+                graphql("query { x }")
+
+    def test_signale_une_reponse_illisible(self):
+        for stdout in (b"", b"<html></html>", b"\xff"):
+            result = subprocess.CompletedProcess([], 0, stdout, b"")
+            with self.subTest(stdout), mock.patch.object(github.subprocess, "run", return_value=result):
+                with self.assertRaisesRegex(GitHubError, "Réponse de GitHub illisible"):
+                    graphql("query { x }")
+
     def test_signale_gh_absent(self):
         with mock.patch.object(github.subprocess, "run", side_effect=FileNotFoundError):
             with self.assertRaisesRegex(GitHubError, "GitHub CLI introuvable"):

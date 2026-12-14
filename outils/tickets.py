@@ -18,6 +18,7 @@ Le fichier est du Markdown précédé d'un en-tête TOML entre deux lignes « ++
 Sans « repository », le ticket est une simple tâche du projet, sans dépôt ni type GitHub."""
 
 import datetime
+import math
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -84,9 +85,13 @@ class Ticket:
 
 
 def read(path: Path) -> Ticket:
-    if not path.exists():
+    if not path.is_file():
         raise TicketError(f"Fichier introuvable : {path}.")
-    return parse(path.read_text(encoding="utf-8"))
+    try:
+        # Encodage « utf-8-sig » : sous Windows, une marque invisible précède parfois le texte.
+        return parse(path.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError:
+        raise TicketError(f"Le fichier {path.name} n'est pas enregistré en UTF-8.") from None
 
 
 def parse(text: str) -> Ticket:
@@ -273,7 +278,7 @@ def _check_fields(values: dict, config: dict) -> list[str]:
             errors.append(f"Champ « {name} » : une liste sans doublon, non vide ; {allowed}.")
         elif field_type == "DATE" and not _is_date(value):
             errors.append(f"Champ « {name} » : une date AAAA-MM-JJ.")
-        elif field_type == "NUMBER" and (isinstance(value, bool) or not isinstance(value, int | float)):
+        elif field_type == "NUMBER" and not _is_number(value):
             errors.append(f"Champ « {name} » : un nombre.")
         elif field_type == "TEXT" and (not isinstance(value, str) or not value.strip()):
             errors.append(f"Champ « {name} » : un texte non vide.")
@@ -284,9 +289,14 @@ def _is_option_list(value, options: list[str]) -> bool:
     return (
         isinstance(value, list)
         and bool(value)
-        and len(set(value)) == len(value)
         and all(item in options for item in value)
+        and len(set(value)) == len(value)
     )
+
+
+def _is_number(value) -> bool:
+    # TOML connaît « inf » et « nan », pas GitHub.
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _is_date(value) -> bool:

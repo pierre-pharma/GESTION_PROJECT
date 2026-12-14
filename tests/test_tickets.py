@@ -1,10 +1,12 @@
 """La lecture et le contrôle d'un ticket : tout ce qui sort du cadre est refusé avant la création."""
 
 import datetime
+import tempfile
 import unittest
+from pathlib import Path
 
 from outils.configuration import check as check_configuration
-from outils.tickets import TicketError, check, parent_reference, parse
+from outils.tickets import TicketError, check, parent_reference, parse, read
 
 
 def select(name: str, *options: str, field_type: str = "SINGLE_SELECT") -> dict:
@@ -87,6 +89,28 @@ def errors_with(body: str = BUG_BODY, extra: str = "", header: str = HEADER) -> 
 
 def mentions(errors: list[str], fragment: str) -> bool:
     return any(fragment in error for error in errors)
+
+
+class ReadTest(unittest.TestCase):
+    def read(self, encoding: str):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sujet.md"
+            path.write_text(HEADER + BUG_BODY, encoding=encoding)
+            return read(path)
+
+    def test_lit_un_fichier_avec_ou_sans_marque_d_encodage(self):
+        self.assertEqual(self.read("utf-8-sig"), self.read("utf-8"))
+
+    def test_refuse_un_fichier_absent_ou_un_dossier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for path in (Path(directory), Path(directory) / "absent.md"):
+                with self.subTest(path), self.assertRaisesRegex(TicketError, "Fichier introuvable"):
+                    read(path)
+
+    def test_refuse_un_fichier_qui_n_est_pas_en_utf_8(self):
+        for encoding in ("utf-16", "cp1252"):
+            with self.subTest(encoding), self.assertRaisesRegex(TicketError, "pas enregistré en UTF-8"):
+                self.read(encoding)
 
 
 class ParseTest(unittest.TestCase):
@@ -212,6 +236,22 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(mentions(errors, "jean.martin@societe.invalid"))
         self.assertTrue(mentions(errors, "Numéro de téléphone"))
         self.assertEqual(errors_with(extra="\n## Références\nCompte camille@test.fr\n"), [])
+
+    def test_refuse_une_valeur_mal_formee_sans_s_interrompre(self):
+        ticket = make_ticket()
+        for written in ([["API"]], [{"name": "API"}], [], ["API", "API"]):
+            ticket.fields["Parties"] = written
+            self.assertTrue(mentions(check(ticket, CONFIG), "Champ « Parties » : une liste"), written)
+
+    def test_refuse_un_nombre_que_github_ne_connait_pas(self):
+        config = {**CONFIG, "fields": [*CONFIG["fields"], {"name": "Points", "type": "NUMBER"}]}
+        ticket = make_ticket()
+        for written in (3, 0.5):
+            ticket.fields["Points"] = written
+            self.assertEqual(check(ticket, config), [])
+        for written in (float("inf"), float("nan"), True, "3"):
+            ticket.fields["Points"] = written
+            self.assertIn("Champ « Points » : un nombre.", check(ticket, config), written)
 
     def test_controle_les_champs_contre_la_configuration(self):
         ticket = make_ticket()

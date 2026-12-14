@@ -48,13 +48,19 @@ def graphql(query: str, **variables) -> dict:
         raise GitHubError(
             "GitHub CLI introuvable : l'installer, ou donner son chemin dans la variable GH_PATH."
         ) from None
-    output = json.loads(result.stdout.decode("utf-8") or "{}")
+    try:
+        output = json.loads(result.stdout.decode("utf-8") or "{}")
+    except ValueError:
+        # Une panne de GitHub peut répondre par une page web : c'est alors gh qui dit ce qui s'est passé.
+        output = {}
     errors = output.get("errors") or []
     if result.returncode != 0 or errors:
         # Le détail vient de GitHub ou de gh, en anglais : il est cité tel quel.
         detail = " ; ".join(error.get("message", "") for error in errors)
         detail = detail or result.stderr.decode("utf-8", "replace").strip()
         raise GitHubError(f"GitHub refuse la requête : {detail.rstrip('.')}.")
+    if "data" not in output:
+        raise GitHubError("Réponse de GitHub illisible.")
     return output["data"]
 
 
