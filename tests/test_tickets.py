@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from outils.configuration import check as check_configuration
-from outils.tickets import TicketError, check, parent_reference, parse, read
+from outils.tickets import CONVENTIONS, TicketError, check, parent_reference, parse, read
 
 
 def select(name: str, *options: str, field_type: str = "SINGLE_SELECT") -> dict:
@@ -46,8 +46,31 @@ title = "Le tri par date des commandes ignore l'année"
 +++
 """
 
-ENVIRONMENT = "## Environnement\nProd. Impact : gênant, un contournement existe.\n"
-BUG_BODY = f"""
+SUMMARY = """
+> [!WARNING]
+> **En bref :** le tri par date **mélange les années**.
+
+**Environnement** : Prod · **Impact** : gênant, un contournement existe
+"""
+EXPECTED = "## Résultat attendu\nUn tri chronologique complet.\n"
+SEPARATOR = "\n---\n"
+DEVELOPMENT = f"""{SEPARATOR}
+## Pour le développement
+
+### Où regarder
+- `src/commandes/liste.ts`, fonction `trierParDate`.
+
+### À faire
+Comparer des dates, pas leur texte.
+
+### À respecter
+- **{CONVENTIONS}**
+- Les fonctions sont nommées en français.
+
+### Vérifier
+`npm test`, avec un cas sur deux années.
+"""
+BUG_BODY = f"""{SUMMARY}
 ## Ce qui se passe
 Trier les commandes par date mélange les années.
 
@@ -55,13 +78,14 @@ Trier les commandes par date mélange les années.
 1. Ouvrir la liste des commandes, sur deux années.
 2. Trier par date.
 
-## Résultat attendu
-Un tri chronologique complet.
-
-{ENVIRONMENT}"""
+{EXPECTED}"""
+BUG = BUG_BODY + DEVELOPMENT
 
 FEATURE_HEADER = HEADER.replace('type = "Bug"', 'type = "Feature"')
 FEATURE_BODY = """
+> [!IMPORTANT]
+> **En bref :** pouvoir **exporter** les commandes.
+
 ## Besoin
 Un export.
 
@@ -70,10 +94,10 @@ Un bouton.
 
 ## Critères d'acceptation
 Ça marche.
-"""
+""" + DEVELOPMENT
 
 
-def make_ticket(header: str = HEADER, body: str = BUG_BODY):
+def make_ticket(header: str = HEADER, body: str = BUG):
     return parse(header + body)
 
 
@@ -84,8 +108,11 @@ def errors_for(**changes) -> list[str]:
     return check(ticket, CONFIG)
 
 
-def errors_with(body: str = BUG_BODY, extra: str = "", header: str = HEADER) -> list[str]:
-    return check(make_ticket(header, body + extra), CONFIG)
+def errors_with(
+    body: str = BUG_BODY, extra: str = "", header: str = HEADER, development: str = DEVELOPMENT
+) -> list[str]:
+    """Les erreurs du ticket ; « extra » s'ajoute à la description, avant la partie technique."""
+    return check(make_ticket(header, body + extra + development), CONFIG)
 
 
 def mentions(errors: list[str], fragment: str) -> bool:
@@ -96,7 +123,7 @@ class ReadTest(unittest.TestCase):
     def read(self, encoding: str):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sujet.md"
-            path.write_text(HEADER + BUG_BODY, encoding=encoding)
+            path.write_text(HEADER + BUG, encoding=encoding)
             return read(path)
 
     def test_lit_un_fichier_avec_ou_sans_marque_d_encodage(self):
@@ -120,7 +147,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual((ticket.project, ticket.type), ("mon-projet", "Bug"))
         self.assertEqual(ticket.repository, "mon-site")
         self.assertEqual(ticket.fields["Parties"], ["Site"])
-        self.assertTrue(ticket.body.startswith("## Ce qui se passe"))
+        self.assertTrue(ticket.body.startswith("> [!WARNING]"))
 
     def test_refuse_un_fichier_sans_en_tete(self):
         with self.assertRaisesRegex(TicketError, "commence par une ligne « \\+\\+\\+ »"):
@@ -193,7 +220,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(errors_for(title="« à faire » n'apparaît plus dans la liste"), [])
 
     def test_exige_les_sections_du_type(self):
-        body = BUG_BODY.replace("## Résultat attendu\nUn tri chronologique complet.\n", "")
+        body = BUG_BODY.replace(EXPECTED, "")
         self.assertIn("Section obligatoire manquante : « Résultat attendu ».", errors_with(body))
 
     def test_refuse_une_section_inconnue(self):
@@ -201,17 +228,64 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(mentions(errors, "Section « Remarques » inconnue"))
 
     def test_refuse_des_sections_dans_le_desordre(self):
-        body = "\n" + ENVIRONMENT + BUG_BODY.replace(ENVIRONMENT, "")
+        body = BUG_BODY.replace(EXPECTED, "").replace(SUMMARY, f"{SUMMARY}\n{EXPECTED}")
         self.assertTrue(mentions(errors_with(body), "désordre"))
 
     def test_refuse_une_section_vide_ou_en_double(self):
-        errors = errors_with(extra="\n## Environnement\n\n")
-        self.assertIn("Section « Environnement » en double.", errors)
-        self.assertIn("Section « Environnement » vide.", errors)
+        errors = errors_with(extra="\n## Résultat attendu\n\n")
+        self.assertIn("Section « Résultat attendu » en double.", errors)
+        self.assertIn("Section « Résultat attendu » vide.", errors)
 
-    def test_refuse_du_texte_avant_la_premiere_section(self):
-        errors = errors_with("Bonjour,\n" + BUG_BODY)
-        self.assertIn("Le texte commence directement par « ## Ce qui se passe ».", errors)
+    def test_exige_un_resume_en_tete(self):
+        empty = BUG_BODY.replace("le tri par date **mélange les années**.", "")
+        for body in ("Bonjour,\n" + BUG_BODY, BUG_BODY.replace("**En bref :** ", ""), empty):
+            errors = errors_with(body)
+            self.assertEqual(
+                errors, ["Le texte commence par un encadré : « > [!WARNING] », puis « > **En bref :** … »."]
+            )
+        errors = errors_with(BUG_BODY.replace("## Ce qui se passe", "Bonjour,\n\n## Ce qui se passe"))
+        self.assertEqual(
+            errors, ["Après le résumé, le texte continue directement par « ## Ce qui se passe »."]
+        )
+
+    def test_la_couleur_du_resume_suit_l_impact_puis_le_type(self):
+        for impact, box in (("bloquant", "CAUTION"), ("gênant", "WARNING"), ("mineur", "NOTE")):
+            body = BUG_BODY.replace("gênant", impact).replace("WARNING", box)
+            self.assertEqual(errors_with(body), [], impact)
+        errors = errors_with(BUG_BODY.replace("gênant", "bloquant"))
+        self.assertEqual(errors, ["Encadré « [!WARNING] » : la couleur attendue ici est « [!CAUTION] »."])
+        errors = errors_with(FEATURE_BODY.replace("IMPORTANT", "NOTE"), header=FEATURE_HEADER, development="")
+        self.assertTrue(mentions(errors, "la couleur attendue ici est « [!IMPORTANT] »"))
+
+    def test_exige_l_environnement_et_l_impact_d_un_bug(self):
+        for wrong in ("", "**Environnement** : Prod", "**Environnement** : Prod · **Impact** : énorme"):
+            facts = "**Environnement** : Prod · **Impact** : gênant, un contournement existe"
+            self.assertTrue(mentions(errors_with(BUG_BODY.replace(facts, wrong)), "Sous le résumé, un bug"))
+
+    def test_place_l_environnement_sous_le_resume_apres_une_ligne_vide(self):
+        facts = "**Environnement** : Prod · **Impact** : gênant, un contournement existe\n"
+        above = BUG_BODY.replace(facts, "").replace("> [!WARNING]", f"{facts}\n> [!WARNING]")
+        self.assertEqual(
+            errors_with(above),
+            ["Le texte commence par un encadré : « > [!WARNING] », puis « > **En bref :** … »."],
+        )
+        # Collée à l'encadré, la ligne s'afficherait dedans.
+        glued = BUG_BODY.replace(f"\n\n{facts}", f"\n{facts}")
+        self.assertEqual(
+            errors_with(glued), ["Une ligne vide sépare le résumé de la ligne « **Environnement** : … »."]
+        )
+
+    def test_refuse_un_resume_trop_long(self):
+        long_summary = BUG_BODY.replace("le tri par date", "le tri par date " + "très lent " * 30)
+        self.assertTrue(mentions(errors_with(long_summary), "300 au plus"))
+
+    def test_exige_un_trait_avant_la_partie_technique(self):
+        missing = "Un trait « --- », entre deux lignes vides, précède « ## Pour le développement »."
+        self.assertEqual(errors_with(development=DEVELOPMENT.replace(SEPARATOR, "", 1)), [missing])
+        # Collé au texte, le trait en ferait un titre.
+        self.assertEqual(errors_with(development=DEVELOPMENT.replace(SEPARATOR, "---\n", 1)), [missing])
+        # Le trait ne remplit pas une section vide.
+        self.assertIn("Section « Journaux » vide.", errors_with(extra="\n## Journaux\n"))
 
     def test_refuse_un_titre_de_premier_niveau(self):
         self.assertTrue(mentions(errors_with(extra="\n# Annexe\n"), "une section s'écrit « ## Nom »"))
@@ -221,10 +295,60 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(errors_with(extra=logs), [])
 
     def test_exige_des_cases_dans_les_criteres_d_une_evolution(self):
-        errors = errors_with(FEATURE_BODY, header=FEATURE_HEADER)
+        errors = errors_with(FEATURE_BODY, header=FEATURE_HEADER, development="")
         self.assertIn("Section « Critères d'acceptation » : une liste de cases « - [ ] … ».", errors)
         checked = FEATURE_BODY.replace("Ça marche.", "- [ ] Le fichier s'ouvre")
-        self.assertEqual(errors_with(checked, header=FEATURE_HEADER), [])
+        self.assertEqual(errors_with(checked, header=FEATURE_HEADER, development=""), [])
+
+    def test_exige_la_partie_technique_en_dernier(self):
+        missing = "Section obligatoire manquante : « Pour le développement »."
+        self.assertEqual(errors_with(development=""), [missing])
+        errors = errors_with(BUG_BODY.replace(SUMMARY, SUMMARY + DEVELOPMENT), development="")
+        self.assertTrue(mentions(errors, "Sections dans le désordre"))
+
+    def test_une_idee_sans_depot_se_passe_de_partie_technique(self):
+        header = HEADER.replace('repository = "mon-site"\n', "")
+        self.assertEqual(errors_with(header=header, development=""), [])
+        # Si elle est là, elle suit la même forme.
+        errors = errors_with(header=header, development="\n## Pour le développement\nÀ voir.\n")
+        self.assertIn("Sous-partie obligatoire manquante : « Où regarder ».", errors)
+
+    def test_controle_les_sous_parties_de_la_partie_technique(self):
+        check_part = "### Vérifier\n`npm test`, avec un cas sur deux années.\n"
+        errors = errors_with(development=DEVELOPMENT.replace(check_part, ""))
+        self.assertEqual(errors, ["Sous-partie obligatoire manquante : « Vérifier »."])
+        errors = errors_with(development=DEVELOPMENT + "\n### À faire\n\n### Notes\nRien.\n")
+        self.assertIn("Sous-partie « À faire » vide.", errors)
+        self.assertIn("Sous-partie « À faire » en double.", errors)
+        self.assertTrue(mentions(errors, "Sous-partie « Notes » inconnue dans « Pour le développement »"))
+        self.assertTrue(mentions(errors, "Sous-parties dans le désordre"))
+
+    def test_chaque_sous_partie_obligatoire_le_reste(self):
+        for name in ("Où regarder", "À faire", "À respecter", "Vérifier"):
+            errors = errors_with(development=DEVELOPMENT.replace(f"### {name}\n", ""))
+            self.assertIn(f"Sous-partie obligatoire manquante : « {name} ».", errors)
+        context = DEVELOPMENT.replace("### Où", "### Contexte\nLa date est triée comme du texte.\n\n### Où")
+        self.assertEqual(errors_with(development=context), [])
+
+    def test_exige_le_respect_de_la_facon_de_coder_du_depot(self):
+        rule = "- Les fonctions sont nommées en français.\n"
+        missing = DEVELOPMENT.replace(f"- **{CONVENTIONS}**\n", "")
+        self.assertTrue(mentions(errors_with(development=missing), "elle contient la phrase « Respecter"))
+        # Seule, la phrase ne dit rien du dépôt.
+        alone = DEVELOPMENT.replace(rule, "")
+        quoted = alone.replace(f"- **{CONVENTIONS}**", f"> {CONVENTIONS}")
+        for text in (alone, quoted):
+            self.assertTrue(mentions(errors_with(development=text), "conventions relevées dans le code"))
+        wrapped = DEVELOPMENT.replace("habitude : nommage", "habitude :\n  nommage")
+        self.assertEqual(errors_with(development=wrapped), [])
+        absent = DEVELOPMENT.replace(f"### À respecter\n- **{CONVENTIONS}**\n{rule}", "")
+        self.assertEqual(
+            errors_with(development=absent), ["Sous-partie obligatoire manquante : « À respecter »."]
+        )
+
+    def test_ignore_les_titres_du_code_dans_la_partie_technique(self):
+        script = "\n```\n### pas une sous-partie\n# un commentaire\n```\n"
+        self.assertEqual(errors_with(development=DEVELOPMENT + script), [])
 
     def test_regle_la_typographie_hors_du_code(self):
         errors = errors_with(extra="\n## Journaux\nVoir — l'e-mail reçu...\n")

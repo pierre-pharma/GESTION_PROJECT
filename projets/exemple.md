@@ -34,6 +34,7 @@ Les automatismes du projet (menu Workflows) mettent le statut à jour à l'ajout
 
 ### Règles
 
-1. Un ticket a un type (Bug, Feature ou Task), suit la forme de ce type, et ses champs Status, Priorité et Taille sont remplis.
-2. Un ticket XL se découpe en sous-tickets, un par dépôt si besoin.
+1. Un ticket a un type (Bug, Feature ou Task), suit la forme de ce type, et ses champs Status, Priorité et Taille sont remplis. Seule une tâche du projet sans dépôt n'affiche pas de type.
+2. Un sujet fait un seul ticket, même s'il touche plusieurs dépôts : le champ Parties les liste. Seul un ticket XL se découpe en sous-tickets.
 3. Une pull request cite ses tickets : `Closes #12` dans le même dépôt, `Closes mon-organisation/mon-api#12` depuis un autre. Ils se ferment à la fusion dans la branche par défaut.
+4. Quand un ticket demande plusieurs pull requests, seule la dernière à livrer écrit `Closes` ; les autres écrivent `Refs`, sans quoi la première fusionnée le fermerait.

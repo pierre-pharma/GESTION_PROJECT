@@ -12,6 +12,11 @@ Le fichier est du Markdown précédé d'un en-tête TOML entre deux lignes « ++
     "Status" = "À faire"
     +++
 
+    > [!WARNING]
+    > **En bref :** …
+
+    **Environnement** : … · **Impact** : gênant
+
     ## Ce qui se passe
     …
 
@@ -24,15 +29,34 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Le résumé qui ouvre le ticket : un encadré dont GitHub tire la couleur, puis une phrase simple. Un bug prend
+# celle de son impact (rouge, orange, bleu), une évolution est violette, une tâche bleue.
+IMPACT_BOXES = {"bloquant": "CAUTION", "gênant": "WARNING", "mineur": "NOTE"}
+TYPE_BOXES = {"Feature": "IMPORTANT", "Task": "NOTE"}
+SUMMARY_MAX = 300
+# La partie technique, après la description : de quoi coder sans autre explication.
+DEVELOPMENT = "Pour le développement"
+DEVELOPMENT_PARTS = [
+    ("Contexte", False),
+    ("Où regarder", True),
+    ("À faire", True),
+    ("À respecter", True),
+    ("Vérifier", True),
+]
+# La phrase que chaque ticket porte dans « À respecter », avant les conventions relevées dans le code.
+CONVENTIONS = (
+    "Respecter la façon de coder du dépôt avant toute autre habitude : nommage, structure, style,"
+    " commentaires et tests, comme dans le code voisin."
+)
 # Les sections de chaque type, dans l'ordre ; True : obligatoire.
 SECTIONS = {
     "Bug": [
         ("Ce qui se passe", True),
         ("Étapes pour reproduire", True),
         ("Résultat attendu", True),
-        ("Environnement", True),
         ("Références", False),
         ("Journaux", False),
+        (DEVELOPMENT, True),
     ],
     "Feature": [
         ("Besoin", True),
@@ -40,12 +64,13 @@ SECTIONS = {
         ("Critères d'acceptation", True),
         ("Hors périmètre", False),
         ("Mise en production", False),
+        (DEVELOPMENT, True),
     ],
     "Task": [
         ("Objectif", True),
-        ("Détails techniques", False),
         ("Fait quand", True),
         ("Mise en production", False),
+        (DEVELOPMENT, True),
     ],
 }
 CHECKLIST_SECTIONS = {"Critères d'acceptation", "Fait quand"}
@@ -56,6 +81,13 @@ TITLE_MIN, TITLE_MAX = 10, 90
 EXAMPLE_DOMAINS = {"test.fr", "exemple.fr", "example.com"}
 
 SECTION_HEADING = re.compile(r"^## (.+?)\s*$")
+PART_HEADING = re.compile(r"^### (.+?)\s*$")
+SUMMARY = re.compile(r"> \[!([A-Z]+)\]\n(> \*\*En bref :\*\* \S.*(?:\n> .+)*)(?:\n|\Z)")
+FACTS = re.compile(
+    r"^\*\*Environnement\*\* : \S.* · \*\*Impact\*\* : (bloquant|gênant|mineur)\b.*$", re.MULTILINE
+)
+# Le trait qui sépare les deux parties. Collé à un texte, il en ferait un titre : une ligne vide le précède.
+SEPARATOR = re.compile(r"(?:\A|\n)[ \t]*\n---\s*\Z")
 TOP_HEADING = re.compile(r"^#\s")
 FENCE = re.compile(r"^\s*```")
 # Python accepte aussi « 20261218 » ou « 2026-W51-5 » : seule la forme que GitHub garde est permise.
@@ -210,48 +242,120 @@ def _check_sections(ticket: Ticket) -> list[str]:
     spec = SECTIONS.get(ticket.type)
     if spec is None:
         return []
-    order = [name for name, _ in spec]
-    sections: list[tuple[str, list[str]]] = []
-    preamble: list[str] = []
+    if not ticket.repository:
+        # Une idée sans dépôt n'a pas encore de code à désigner : sa partie technique est facultative.
+        spec = [(name, required and name != DEVELOPMENT) for name, required in spec]
+    preamble, sections, top_headings = _split(ticket.body, SECTION_HEADING)
+    errors = [
+        f"Titre « {heading} » refusé : une section s'écrit « ## Nom », une sous-partie « ### Nom »."
+        for heading in top_headings
+    ]
+    errors += _check_summary(preamble, ticket.type, spec[0][0])
+    names = [name for name, _ in sections]
+    if DEVELOPMENT in names[1:]:
+        last = names.index(DEVELOPMENT, 1) - 1
+        name, text = sections[last]
+        if not SEPARATOR.search(text):
+            errors.append(f"Un trait « --- », entre deux lignes vides, précède « ## {DEVELOPMENT} ».")
+        sections[last] = (name, SEPARATOR.sub("", text))
+    errors += _check_outline(sections, spec, "Section", f"pour un {ticket.type}")
+    for name, text in sections:
+        if name in CHECKLIST_SECTIONS and text.strip() and not CHECKBOX.search(text):
+            errors.append(f"Section « {name} » : une liste de cases « - [ ] … ».")
+        if name == DEVELOPMENT and text.strip():
+            parts = _split(text, PART_HEADING)[1]
+            errors += _check_outline(parts, DEVELOPMENT_PARTS, "Sous-partie", f"dans « {DEVELOPMENT} »")
+            errors += _check_conventions(dict(parts).get("À respecter", ""))
+    return errors
+
+
+def _check_summary(text: str, ticket_type: str, first_section: str) -> list[str]:
+    """L'encadré « En bref », de la couleur attendue, puis pour un bug son environnement et son impact."""
     errors = []
+    text = text.strip()
+    expected = TYPE_BOXES.get(ticket_type)
+    facts = FACTS.search(text) if ticket_type == "Bug" else None
+    if facts:
+        expected = IMPACT_BOXES[facts.group(1)]
+    elif ticket_type == "Bug":
+        errors.append(
+            "Sous le résumé, un bug donne une ligne « **Environnement** : … · **Impact** : … »"
+            f" (impact : {', '.join(IMPACT_BOXES)})."
+        )
+    summary = SUMMARY.match(text)
+    if not summary:
+        box = expected or "WARNING"
+        errors.append(f"Le texte commence par un encadré : « > [!{box}] », puis « > **En bref :** … ».")
+        return errors
+    if expected and summary.group(1) != expected:
+        box = summary.group(1)
+        errors.append(f"Encadré « [!{box}] » : la couleur attendue ici est « [!{expected}] ».")
+    length = len(" ".join(summary.group(2).replace("> ", "").split()))
+    if length > SUMMARY_MAX:
+        errors.append(f"Résumé de {length} caractères : {SUMMARY_MAX} au plus, en phrases simples.")
+    rest = text[summary.end() :]
+    if facts:
+        # Collée à l'encadré, la ligne s'afficherait dedans.
+        if rest.split("\n", 1)[0].strip():
+            errors.append("Une ligne vide sépare le résumé de la ligne « **Environnement** : … ».")
+        rest = rest.replace(facts.group(0), "", 1)
+    if rest.strip():
+        errors.append(f"Après le résumé, le texte continue directement par « ## {first_section} ».")
+    return errors
+
+
+def _check_conventions(text: str) -> list[str]:
+    """La phrase sur la façon de coder du dépôt, puis au moins une règle précise : seule, elle reste vague."""
+    if not text.strip():
+        return []
+    # La phrase peut être en gras, en citation, ou coupée sur plusieurs lignes.
+    flat = " ".join(text.replace("**", "").split())
+    if CONVENTIONS not in flat:
+        return [f"Sous-partie « À respecter » : elle contient la phrase « {CONVENTIONS} »."]
+    if not flat.replace(CONVENTIONS, "").strip(" -*>"):
+        return ["Sous-partie « À respecter » : citer aussi les conventions relevées dans le code du dépôt."]
+    return []
+
+
+def _split(text: str, heading: re.Pattern) -> tuple[str, list[tuple[str, str]], list[str]]:
+    """Le texte avant la première section, chaque section avec son contenu, puis les titres « # », refusés.
+    Dans un bloc de code, un titre n'en est pas un."""
+    blocks: list[tuple[str, list[str]]] = [("", [])]
+    top_headings = []
     in_code = False
-    for line in ticket.body.split("\n"):
+    for line in text.split("\n"):
         if FENCE.match(line):
             in_code = not in_code
-        heading = None if in_code else SECTION_HEADING.match(line)
-        if heading:
-            sections.append((heading.group(1), []))
+        match = None if in_code else heading.match(line)
+        if match:
+            blocks.append((match.group(1), []))
         elif not in_code and TOP_HEADING.match(line):
-            errors.append(
-                f"Titre « {line.strip()} » refusé : une section s'écrit « ## Nom »,"
-                " une sous-partie « ### Nom »."
-            )
-        elif sections:
-            sections[-1][1].append(line)
+            top_headings.append(line.strip())
         else:
-            preamble.append(line)
+            blocks[-1][1].append(line)
+    preamble, *sections = [(name, "\n".join(lines)) for name, lines in blocks]
+    return preamble[1], sections, top_headings
 
-    if any(line.strip() for line in preamble):
-        errors.append(f"Le texte commence directement par « ## {order[0]} ».")
+
+def _check_outline(
+    sections: list[tuple[str, str]], spec: list[tuple[str, bool]], kind: str, where: str
+) -> list[str]:
+    """Les noms attendus, sans doublon, dans l'ordre, aucun obligatoire absent, aucun vide."""
+    errors = []
+    order = [name for name, _ in spec]
     names = [name for name, _ in sections]
     for name in names:
         if name not in order:
-            expected = ", ".join(order)
-            errors.append(f"Section « {name} » inconnue pour un {ticket.type} (sections : {expected}).")
+            errors.append(f"{kind} « {name} » inconnue {where} ({kind.lower()}s : {', '.join(order)}).")
     for name in sorted({name for name in names if names.count(name) > 1}):
-        errors.append(f"Section « {name} » en double.")
+        errors.append(f"{kind} « {name} » en double.")
     known = [name for name in names if name in order]
     if known != sorted(known, key=order.index):
-        errors.append(f"Sections dans le désordre ; l'ordre est : {', '.join(order)}.")
+        errors.append(f"{kind}s dans le désordre ; l'ordre est : {', '.join(order)}.")
     for name, required in spec:
         if required and name not in names:
-            errors.append(f"Section obligatoire manquante : « {name} ».")
-    for name, content in sections:
-        text = "\n".join(content)
-        if not text.strip():
-            errors.append(f"Section « {name} » vide.")
-        elif name in CHECKLIST_SECTIONS and not CHECKBOX.search(text):
-            errors.append(f"Section « {name} » : une liste de cases « - [ ] … ».")
+            errors.append(f"{kind} obligatoire manquante : « {name} ».")
+    errors += [f"{kind} « {name} » vide." for name, text in sections if not text.strip()]
     return errors
 
 

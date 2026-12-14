@@ -10,6 +10,7 @@ from unittest import mock
 import projets
 from outils import configuration, github, plan
 from outils.github import GitHubError
+from outils.tickets import CONVENTIONS
 
 TITLE = {"id": "F0", "type": "TITLE", "options": []}
 STATUS = {
@@ -18,7 +19,7 @@ STATUS = {
     "options": [{"id": "s1", "name": "À faire", "color": "BLUE", "description": ""}],
 }
 
-TICKET = """+++
+TICKET = f"""+++
 project = "mon-projet"
 repository = "mon-site"
 type = "Task"
@@ -27,11 +28,31 @@ title = "Adapter la page des commandes"
 "Status" = "À faire"
 +++
 
+> [!NOTE]
+> **En bref :** adapter la page des commandes.
+
 ## Objectif
 Adapter la page.
 
 ## Fait quand
 - [ ] La page est adaptée
+
+---
+
+## Pour le développement
+
+### Où regarder
+`src/commandes/page.ts`
+
+### À faire
+Adapter la page.
+
+### À respecter
+- {CONVENTIONS}
+- Un composant par fichier.
+
+### Vérifier
+`npm test`
 """
 BODY = TICKET.split("+++\n\n")[1]
 WRITES = (

@@ -66,13 +66,23 @@ Un fichier Markdown dans `brouillons/` (non suivi par git), précédé d'un en-t
 parent éventuel (`parent = 12`, ou `parent = "mon-api#12"` s'il est dans un autre dépôt du projet), et les
 champs. La skill `tickets` décrit la forme complète, avec un exemple.
 
+Le texte a deux parties, séparées par un trait : une explication simple et visuelle pour les personnes (un
+résumé dans un encadré de couleur, du gras, des phrases courtes), puis « Pour le développement », détaillée, pour
+l'assistant qui code (où regarder, quoi faire, quoi respecter, comment vérifier), écrite après lecture du code.
+Un sujet qui touche plusieurs dépôts fait un seul ticket. Aucun ticket n'est créé sans avoir été montré.
+
 Le contrôle refuse un ticket :
 
 - dont l'en-tête est incomplet ou mal formé, ou dont le dépôt n'est pas lié au projet ;
 - dont le titre fait moins de 10 ou plus de 90 caractères, commence par une minuscule (sauf une citation),
   finit par un point ou porte son type ;
+- qui ne s'ouvre pas sur un résumé (`> [!WARNING]`, puis `> **En bref :** …`) de la couleur attendue ; pour un
+  bug, sans son environnement ni son impact ;
 - dont les sections ne sont pas celles de son type, dans l'ordre, sans section obligatoire vide ; dont les
   critères d'acceptation (ou « Fait quand ») ne sont pas des cases à cocher ;
+- dont la partie « Pour le développement » manque (sauf pour une tâche sans dépôt), n'est pas précédée d'un
+  trait, est incomplète, ou ne demande pas de respecter la façon de coder du dépôt, avec ses conventions
+  précises ;
 - qui contient un tiret cadratin, « e-mail » ou « ... » (hors code), une adresse email (hors exemples
   neutres), un numéro de téléphone, ou une clé ou un jeton de forme connue ;
 - dont un champ obligatoire manque (`[tickets] required_fields`), dont une valeur n'existe pas dans le
