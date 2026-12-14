@@ -95,11 +95,15 @@ def create(prepared: Prepared) -> Created:
         try:
             item_id = github.add_to_project(prepared.project_id, issue["id"])
         except GitHubError as error:
-            failures = [f"Ajout au projet : {error}"]
-            if prepared.values:
-                names = ", ".join(name for name, _, _ in prepared.values)
-                failures.append(f"Champs non remplis : {names}.")
-            return Created(None, url, failures)
+            # Un automatisme du projet peut avoir ajouté le ticket entre-temps (sous-ticket ajouté d'office) :
+            # GitHub refuse alors l'ajout, mais le ticket est bien dans le projet, et ses champs se remplissent.
+            item_id = _find_added(prepared.project_id, issue["id"])
+            if item_id is None:
+                failures = [f"Ajout au projet : {error}"]
+                if prepared.values:
+                    names = ", ".join(name for name, _, _ in prepared.values)
+                    failures.append(f"Champs non remplis : {names}.")
+                return Created(None, url, failures)
     else:
         item_id = github.add_draft(prepared.project_id, ticket.title, ticket.body)
     failures = []
@@ -109,6 +113,14 @@ def create(prepared: Prepared) -> Created:
         except GitHubError as error:
             failures.append(f"Écriture du champ « {name} » : {error}")
     return Created(item_id, url, failures)
+
+
+def _find_added(project_id: str, content_id: str) -> str | None:
+    """La tâche du projet qui porte déjà ce ticket ; None s'il n'y est pas, ou si GitHub ne le dit pas."""
+    try:
+        return github.find_project_item(project_id, content_id)
+    except GitHubError:
+        return None
 
 
 def verify(prepared: Prepared, created: Created) -> list[str]:

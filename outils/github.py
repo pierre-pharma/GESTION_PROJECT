@@ -271,6 +271,17 @@ def add_to_project(project_id: str, content_id: str) -> str:
     return data["addProjectV2ItemById"]["item"]["id"]
 
 
+def find_project_item(project_id: str, content_id: str) -> str | None:
+    """La tâche du projet qui porte déjà ce ticket, ou None."""
+    data = graphql(
+        """query($content: ID!) { node(id: $content) { ... on Issue {
+          projectItems(first: 50) { nodes { id project { id } } } } } }""",
+        content=content_id,
+    )
+    items = ((data.get("node") or {}).get("projectItems") or {}).get("nodes") or []
+    return next((item["id"] for item in items if item and item["project"]["id"] == project_id), None)
+
+
 def add_draft(project_id: str, title: str, body: str) -> str:
     data = graphql(
         """mutation($project: ID!, $title: String!, $body: String!) {

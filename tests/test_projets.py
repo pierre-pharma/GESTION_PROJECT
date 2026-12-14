@@ -76,6 +76,7 @@ READS = (
     "read_issue_types",
     "read_issue",
     "read_item",
+    "find_project_item",
 )
 
 
@@ -146,6 +147,7 @@ class CommandTest(unittest.TestCase):
             "url": "https://exemple.invalid/42",
         }
         self.github["add_to_project"].return_value = "IT1"
+        self.github["find_project_item"].return_value = None
         self.github["add_draft"].return_value = "IT2"
 
     def start(self, patcher):
@@ -286,6 +288,16 @@ class TicketTest(CommandTest):
         self.assertEqual(code, 0)
         self.assertIn("https://exemple.invalid/projet (tâche « Adapter la page des commandes »)", output)
         self.assert_written("add_draft", "set_field_value")
+
+    def test_remplit_le_ticket_qu_un_automatisme_a_deja_ajoute_au_projet(self):
+        # Le projet ajoute lui-même les sous-tickets : l'ajout de l'outil est alors refusé, sans rien d'anormal.
+        refusal = GitHubError("GitHub refuse la requête : Content already exists in this project.")
+        self.github["add_to_project"].side_effect = refusal
+        self.github["find_project_item"].return_value = "IT1"
+        code, output, errors = self.run_ticket()
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn("Créé et relu sur GitHub : https://exemple.invalid/42", output)
+        self.assert_written("create_issue", "add_to_project", "set_field_value")
 
     def test_donne_l_adresse_du_ticket_quand_la_suite_echoue(self):
         # Sans l'adresse, la personne croirait que rien n'est créé, et relancerait : un doublon.
