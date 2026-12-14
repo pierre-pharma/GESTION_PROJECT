@@ -1,0 +1,111 @@
+"""L'accès à GitHub (gh simulé) : la requête envoyée, les refus, et la lecture d'une tâche du projet."""
+
+import json
+import subprocess
+import unittest
+from unittest import mock
+
+from outils import github
+from outils.github import GitHubError, graphql, read_issue_types, read_item
+
+
+def gh_answers(stdout: dict | None = None, returncode: int = 0, stderr: bytes = b""):
+    output = json.dumps(stdout).encode("utf-8") if stdout is not None else b""
+    result = subprocess.CompletedProcess([], returncode, output, stderr)
+    return mock.patch.object(github.subprocess, "run", return_value=result)
+
+
+class GraphqlTest(unittest.TestCase):
+    def test_envoie_la_requete_par_l_entree_standard(self):
+        with gh_answers({"data": {"viewer": {"login": "compte"}}}) as run:
+            data = graphql("query { viewer { login } }", owner="Organisation")
+        self.assertEqual(data, {"viewer": {"login": "compte"}})
+        sent = json.loads(run.call_args.kwargs["input"])
+        self.assertEqual(sent["query"], "query { viewer { login } }")
+        self.assertEqual(sent["variables"], {"owner": "Organisation"})
+        self.assertEqual(run.call_args.args[0][-4:], ["api", "graphql", "--input", "-"])
+
+    def test_cite_le_refus_de_github(self):
+        refusal = {"errors": [{"message": "Could not resolve to a Repository."}]}
+        with gh_answers(refusal, returncode=1), self.assertRaises(GitHubError) as context:
+            graphql("query { x }")
+        expected = "GitHub refuse la requête : Could not resolve to a Repository."
+        self.assertEqual(str(context.exception), expected)
+
+    def test_cite_gh_quand_github_ne_repond_pas(self):
+        stderr = b"To get started with GitHub CLI, please run: gh auth login\n"
+        with gh_answers(None, returncode=1, stderr=stderr), self.assertRaises(GitHubError) as context:
+            graphql("query { x }")
+        self.assertEqual(
+            str(context.exception),
+            "GitHub refuse la requête : To get started with GitHub CLI, please run: gh auth login.",
+        )
+
+    def test_signale_gh_absent(self):
+        with mock.patch.object(github.subprocess, "run", side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(GitHubError, "GitHub CLI introuvable"):
+                graphql("query { x }")
+
+
+class ReadIssueTypesTest(unittest.TestCase):
+    def read(self, owner: dict | None):
+        with mock.patch.object(github, "graphql", return_value={"repositoryOwner": owner}):
+            return read_issue_types("mon-organisation")
+
+    def test_lit_les_types_actifs_d_une_organisation(self):
+        nodes = [
+            {"id": "T1", "name": "Bug", "isEnabled": True},
+            {"id": "T2", "name": "Ancien", "isEnabled": False},
+        ]
+        types = self.read({"__typename": "Organization", "issueTypes": {"nodes": nodes}})
+        self.assertEqual(types, {"Bug": "T1"})
+
+    def test_un_compte_personnel_n_a_pas_de_types(self):
+        self.assertIsNone(self.read({"__typename": "User"}))
+
+    def test_signale_un_proprietaire_introuvable(self):
+        with self.assertRaisesRegex(GitHubError, "« mon-organisation » introuvable"):
+            self.read(None)
+
+
+class ReadItemTest(unittest.TestCase):
+    def read(self, content: dict, values: list[dict]) -> dict:
+        data = {"node": {"content": content, "fieldValues": {"nodes": values}}}
+        with mock.patch.object(github, "graphql", return_value=data):
+            return read_item("IT1")
+
+    def test_lit_une_issue_et_chacun_de_ses_champs(self):
+        content = {
+            "url": "https://exemple.fr/13",
+            "title": "Le tri ignore l'année",
+            "body": "Texte",
+            "issueType": {"name": "Bug"},
+            "parent": {"number": 12},
+        }
+        values = [
+            {"name": "Haute", "field": {"name": "Priorité"}},
+            {"options": [{"name": "Back"}, {"name": "Admin"}], "field": {"name": "Parties"}},
+            {"date": "2026-12-18", "field": {"name": "Date cible"}},
+            # Une valeur d'un type que la requête ne lit pas (dépôt, personnes assignées) arrive vide.
+            {},
+        ]
+        item = self.read(content, values)
+        self.assertEqual(
+            item,
+            {
+                "title": "Le tri ignore l'année",
+                "body": "Texte",
+                "type": "Bug",
+                "parent": 12,
+                "url": "https://exemple.fr/13",
+                "fields": {"Priorité": "Haute", "Parties": ["Admin", "Back"], "Date cible": "2026-12-18"},
+            },
+        )
+
+    def test_lit_une_tache_sans_depot(self):
+        item = self.read({"title": "Une idée à creuser", "body": None}, [])
+        self.assertEqual((item["body"], item["type"], item["parent"], item["url"]), ("", None, None, None))
+
+
+if __name__ == "__main__":
+    unittest.main()

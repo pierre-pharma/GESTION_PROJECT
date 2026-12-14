@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# Les tickets en cours d'écriture : une fois créés, ils vivent sur GitHub.
+brouillons/
+# Les projets réels restent sur le poste : le dépôt ne publie que l'exemple.
+projets/*
+!projets/exemple.toml
+!projets/exemple.md

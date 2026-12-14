@@ -1,0 +1,105 @@
+"""Création d'un ticket sur GitHub, puis relecture : ce que GitHub garde doit être exactement le ticket.
+
+Tout ce qui se lit (dépôt, type, parent, options des champs) est résolu AVANT la première écriture : un ticket
+qui ne peut pas être créé en entier n'est pas créé du tout."""
+
+import datetime
+from dataclasses import dataclass
+
+from outils import github
+from outils.plan import normalize_text
+from outils.tickets import Ticket, TicketError
+
+
+@dataclass
+class Prepared:
+    ticket: Ticket
+    project_id: str
+    repository: str | None
+    repository_id: str | None
+    type_id: str | None
+    parent_id: str | None
+    # Pour chaque champ : son nom, son identifiant, puis la valeur telle que GitHub l'attend.
+    values: list[tuple[str, str, dict]]
+
+
+def prepare(ticket: Ticket, config: dict, project: dict) -> Prepared:
+    owner = config["owner"]
+    repository = repository_id = type_id = parent_id = None
+    if ticket.repository:
+        names = {repository["name"].lower(): repository["name"] for repository in config["repositories"]}
+        repository = names[ticket.repository.lower()]
+        repository_id = github.read_repository_id(owner, repository)
+        types = github.read_issue_types(owner)
+        # Un compte personnel n'a pas de types : l'issue naît sans type, mais suit la forme du sien.
+        if types is not None:
+            if ticket.type not in types:
+                raise TicketError(f"Type « {ticket.type} » absent de {owner} (types : {', '.join(types)}).")
+            type_id = types[ticket.type]
+        if ticket.parent:
+            parent_id = github.read_issue_id(owner, repository, ticket.parent)
+    values = [
+        (name, project["fields"][name]["id"], field_value(project["fields"][name], value))
+        for name, value in ticket.fields.items()
+    ]
+    return Prepared(ticket, project["id"], repository, repository_id, type_id, parent_id, values)
+
+
+def field_value(field: dict, value) -> dict:
+    """La valeur telle que GitHub l'attend : un choix s'envoie par l'identifiant de son option. Les options
+    existent : la commande « ticket » vérifie d'abord que le projet suit sa configuration."""
+    option_ids = {option["name"]: option["id"] for option in field["options"]}
+    if field["type"] == "SINGLE_SELECT":
+        return {"singleSelectOptionId": option_ids[value]}
+    if field["type"] == "MULTI_SELECT":
+        return {"multiSelectOptionIds": [option_ids[option] for option in value]}
+    if field["type"] == "DATE":
+        return {"date": str(value)}
+    if field["type"] == "NUMBER":
+        return {"number": float(value)}
+    return {"text": value}
+
+
+def create(prepared: Prepared) -> str:
+    """Crée le ticket et remplit ses champs. Rend l'identifiant de sa tâche dans le projet."""
+    ticket = prepared.ticket
+    if prepared.repository_id:
+        issue = github.create_issue(
+            prepared.repository_id, ticket.title, ticket.body, prepared.type_id, prepared.parent_id
+        )
+        item_id = github.add_to_project(prepared.project_id, issue["id"])
+    else:
+        item_id = github.add_draft(prepared.project_id, ticket.title, ticket.body)
+    for _, field_id, value in prepared.values:
+        github.set_field_value(prepared.project_id, item_id, field_id, value)
+    return item_id
+
+
+def differences(prepared: Prepared, item: dict) -> list[str]:
+    """Ce que GitHub garde et qui diffère du ticket envoyé ; une liste vide veut dire conforme."""
+    ticket = prepared.ticket
+    found = []
+    if item["title"] != ticket.title:
+        found.append(f"Titre : « {item['title']} » sur GitHub.")
+    if normalize_text(item["body"]) != normalize_text(ticket.body):
+        found.append("Texte : différent de celui du fichier.")
+    if prepared.type_id and item["type"] != ticket.type:
+        found.append(f"Type : « {item['type']} » sur GitHub, « {ticket.type} » attendu.")
+    if ticket.parent and item["parent"] != ticket.parent:
+        found.append(f"Parent : #{item['parent']} sur GitHub, #{ticket.parent} attendu.")
+    for name, value in ticket.fields.items():
+        expected = _comparable(value)
+        actual = item["fields"].get(name)
+        if actual != expected:
+            found.append(f"Champ « {name} » : « {actual} » sur GitHub, « {expected} » attendu.")
+    return found
+
+
+def _comparable(value):
+    if isinstance(value, list):
+        return sorted(value)
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return float(value)
+    return value

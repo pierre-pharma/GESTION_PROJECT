@@ -1,0 +1,106 @@
+# Exemple de projet : le copier en projets/<nom>.toml (avec son README), puis l'adapter.
+# Les clés sont décrites dans le README du dépôt, section « La configuration ».
+# Sans « number », l'outil retrouve le projet par son titre, ou le crée, et donne le numéro à ajouter ici.
+
+owner = "mon-organisation"
+title = "Mon application"
+description = "Suivi du développement de Mon application : API et site web."
+readme = "exemple.md"
+
+# Les dépôts du projet, autant qu'il en faut : un ticket ne naît que dans l'un d'eux.
+[[repositories]]
+name = "mon-api"
+
+[[repositories]]
+name = "mon-site"
+
+# Un ticket n'est créé qu'avec ces champs remplis (python projets.py ticket).
+[tickets]
+required_fields = ["Status", "Priorité", "Taille"]
+
+# « replaces » : le nom que GitHub donne à l'option d'un projet neuf. L'option renommée garde son
+# identifiant, donc les automatismes qui la visent.
+[[fields]]
+name = "Status"
+type = "SINGLE_SELECT"
+options = [
+  { name = "Backlog", color = "GRAY", description = "Idée ou demande notée, pas encore planifiée" },
+  { name = "À faire", color = "BLUE", description = "Planifié, prêt à être pris", replaces = "Todo" },
+  { name = "En cours", color = "YELLOW", description = "En développement", replaces = "In Progress" },
+  { name = "À recetter", color = "ORANGE", description = "Livré sur l'environnement de test, à vérifier avant la mise en production" },
+  { name = "Terminé", color = "GREEN", description = "En production, ou clos", replaces = "Done" },
+]
+
+[[fields]]
+name = "Priorité"
+type = "SINGLE_SELECT"
+options = [
+  { name = "Urgente", color = "RED", description = "Bloque la production ou les utilisateurs : à traiter tout de suite" },
+  { name = "Haute", color = "ORANGE", description = "À traiter en priorité" },
+  { name = "Normale", color = "YELLOW", description = "À planifier normalement" },
+  { name = "Basse", color = "GRAY", description = "Quand le temps le permet" },
+]
+
+[[fields]]
+name = "Taille"
+type = "SINGLE_SELECT"
+options = [
+  { name = "XS", color = "GRAY", description = "Moins d'une heure" },
+  { name = "S", color = "BLUE", description = "Une demi-journée" },
+  { name = "M", color = "GREEN", description = "Un à deux jours" },
+  { name = "L", color = "ORANGE", description = "Trois à cinq jours" },
+  { name = "XL", color = "RED", description = "Plus d'une semaine : à découper en sous-tickets" },
+]
+
+# Un champ propre au projet : la partie fonctionnelle touchée.
+[[fields]]
+name = "Domaine"
+type = "SINGLE_SELECT"
+options = [
+  { name = "Comptes et accès", color = "RED", description = "Connexion, sessions, droits" },
+  { name = "Interface", color = "BLUE", description = "Écrans, navigation, textes" },
+  { name = "Données et exports", color = "GREEN", description = "Modèle de données, imports, exports" },
+  { name = "Infra et déploiement", color = "GRAY", description = "Serveurs, CI, dépendances" },
+]
+
+# Les dépôts à modifier, utile quand un ticket en touche plusieurs.
+[[fields]]
+name = "Parties"
+type = "MULTI_SELECT"
+options = [
+  { name = "API", color = "BLUE", description = "mon-api" },
+  { name = "Site", color = "GREEN", description = "mon-site" },
+]
+
+[[fields]]
+name = "Début"
+type = "DATE"
+
+[[fields]]
+name = "Date cible"
+type = "DATE"
+
+# « replaces » : la vue que GitHub crée avec un projet neuf.
+[[views]]
+name = "Tableau"
+layout = "BOARD"
+replaces = "View 1"
+fields = ["Title", "Assignees", "Priorité", "Taille", "Parties", "Linked pull requests"]
+
+[[views]]
+name = "Liste"
+layout = "TABLE"
+fields = [
+  "Title", "Status", "Priorité", "Taille", "Domaine", "Parties",
+  "Assignees", "Repository", "Date cible", "Linked pull requests",
+]
+
+[[views]]
+name = "Mes tâches"
+layout = "BOARD"
+filter = "assignee:@me"
+fields = ["Title", "Assignees", "Priorité", "Taille", "Parties", "Linked pull requests"]
+
+[[views]]
+name = "Planning"
+layout = "ROADMAP"

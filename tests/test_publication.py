@@ -1,0 +1,170 @@
+"""La création d'un ticket (GitHub simulé), les valeurs envoyées, et la comparaison avec ce qu'il garde."""
+
+import datetime
+import unittest
+from unittest import mock
+
+from outils import publication
+from outils.publication import Prepared, create, differences, field_value, prepare
+from outils.tickets import Ticket, TicketError
+
+SIZE = {"type": "SINGLE_SELECT", "options": [{"id": "o1", "name": "S"}, {"id": "o2", "name": "M"}]}
+PARTS = {"type": "MULTI_SELECT", "options": [{"id": "p1", "name": "Back"}, {"id": "p2", "name": "Admin"}]}
+START = {"type": "DATE", "options": []}
+
+CONFIG = {"owner": "Organisation", "repositories": [{"name": "BACK"}]}
+PROJECT = {
+    "id": "P1",
+    "fields": {
+        "Taille": {"id": "F1", **SIZE},
+        "Parties": {"id": "F2", **PARTS},
+        "Début": {"id": "F3", **START},
+    },
+}
+VALUES = [
+    ("Taille", "F1", {"singleSelectOptionId": "o1"}),
+    ("Parties", "F2", {"multiSelectOptionIds": ["p1", "p2"]}),
+    ("Début", "F3", {"date": "2026-12-14"}),
+]
+
+
+def make_ticket(**overrides) -> Ticket:
+    ticket = Ticket(
+        project="mon-projet",
+        type="Bug",
+        title="Le tri par date ignore l'année",
+        body="## Ce qui se passe\nTexte.\n",
+        repository="BACK",
+        fields={"Taille": "S", "Parties": ["Back", "Admin"], "Début": datetime.date(2026, 12, 14)},
+    )
+    for key, value in overrides.items():
+        setattr(ticket, key, value)
+    return ticket
+
+
+def make_item(**overrides) -> dict:
+    item = {
+        "title": "Le tri par date ignore l'année",
+        "body": "## Ce qui se passe\r\nTexte.",
+        "type": "Bug",
+        "parent": None,
+        "fields": {"Taille": "S", "Parties": ["Admin", "Back"], "Début": "2026-12-14"},
+    }
+    item.update(overrides)
+    return item
+
+
+def sent(ticket: Ticket, type_id: str | None = "T1") -> Prepared:
+    """Le ticket tel qu'il est parti : avec un type si son dépôt est dans une organisation."""
+    repository_id, type_id = ("R1", type_id) if ticket.repository else (None, None)
+    return Prepared(ticket, "P1", ticket.repository, repository_id, type_id, None, [])
+
+
+class SimulatedGitHubTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(publication, "github")
+        self.github = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.github.read_repository_id.return_value = "R1"
+        self.github.read_issue_types.return_value = {"Bug": "T1", "Task": "T2"}
+        self.github.read_issue_id.return_value = "I12"
+        self.github.create_issue.return_value = {"id": "I1", "number": 13, "url": "https://exemple.fr/13"}
+        self.github.add_to_project.return_value = "IT1"
+        self.github.add_draft.return_value = "IT2"
+
+    def assert_nothing_written(self):
+        for write in ("create_issue", "add_to_project", "add_draft", "set_field_value"):
+            getattr(self.github, write).assert_not_called()
+
+
+class PrepareTest(SimulatedGitHubTest):
+    def test_resout_depot_type_parent_et_options_sans_rien_ecrire(self):
+        prepared = prepare(make_ticket(repository="back", parent=12), CONFIG, PROJECT)
+        self.assertEqual(prepared.repository, "BACK")
+        self.assertEqual((prepared.repository_id, prepared.type_id, prepared.parent_id), ("R1", "T1", "I12"))
+        self.github.read_issue_id.assert_called_once_with("Organisation", "BACK", 12)
+        self.assertEqual(prepared.values, VALUES)
+        self.assert_nothing_written()
+
+    def test_refuse_un_type_absent_de_l_organisation_avant_toute_ecriture(self):
+        self.github.read_issue_types.return_value = {"Task": "T2"}
+        with self.assertRaisesRegex(TicketError, "Type « Bug » absent de Organisation"):
+            prepare(make_ticket(), CONFIG, PROJECT)
+        self.assert_nothing_written()
+
+    def test_un_compte_personnel_cree_l_issue_sans_type(self):
+        self.github.read_issue_types.return_value = None
+        prepared = prepare(make_ticket(), CONFIG, PROJECT)
+        self.assertEqual((prepared.repository_id, prepared.type_id), ("R1", None))
+        create(prepared)
+        ticket = make_ticket()
+        self.github.create_issue.assert_called_once_with("R1", ticket.title, ticket.body, None, None)
+
+    def test_une_tache_sans_depot_ne_lit_ni_depot_ni_type(self):
+        prepared = prepare(make_ticket(repository=None), CONFIG, PROJECT)
+        self.assertIsNone(prepared.repository_id)
+        self.github.read_repository_id.assert_not_called()
+        self.github.read_issue_types.assert_not_called()
+
+
+class CreateTest(SimulatedGitHubTest):
+    def test_cree_l_issue_l_ajoute_au_projet_puis_remplit_ses_champs(self):
+        item_id = create(prepare(make_ticket(parent=12), CONFIG, PROJECT))
+        self.assertEqual(item_id, "IT1")
+        writes = [call for call in self.github.mock_calls if not call[0].startswith("read_")]
+        ticket = make_ticket()
+        self.assertEqual(
+            writes,
+            [
+                mock.call.create_issue("R1", ticket.title, ticket.body, "T1", "I12"),
+                mock.call.add_to_project("P1", "I1"),
+                *[mock.call.set_field_value("P1", "IT1", field_id, value) for _, field_id, value in VALUES],
+            ],
+        )
+
+    def test_cree_une_tache_sans_depot_dans_le_projet(self):
+        ticket = make_ticket(repository=None)
+        self.assertEqual(create(prepare(ticket, CONFIG, PROJECT)), "IT2")
+        self.github.add_draft.assert_called_once_with("P1", ticket.title, ticket.body)
+        self.github.create_issue.assert_not_called()
+        self.assertEqual(self.github.set_field_value.call_count, len(VALUES))
+
+
+class FieldValueTest(unittest.TestCase):
+    def test_envoie_un_choix_par_l_identifiant_de_son_option(self):
+        self.assertEqual(field_value(SIZE, "M"), {"singleSelectOptionId": "o2"})
+        self.assertEqual(field_value(PARTS, ["Admin", "Back"]), {"multiSelectOptionIds": ["p2", "p1"]})
+
+    def test_envoie_dates_nombres_et_textes_tels_quels(self):
+        day = datetime.date(2026, 12, 14)
+        self.assertEqual(field_value(START, day), {"date": "2026-12-14"})
+        self.assertEqual(field_value({"type": "NUMBER", "options": []}, 3), {"number": 3.0})
+        self.assertEqual(field_value({"type": "TEXT", "options": []}, "Note"), {"text": "Note"})
+
+
+class DifferencesTest(unittest.TestCase):
+    def test_ne_releve_rien_quand_github_garde_le_ticket(self):
+        self.assertEqual(differences(sent(make_ticket()), make_item()), [])
+
+    def test_releve_chaque_ecart(self):
+        item = make_item(title="Autre", body="Autre texte", type="Task", fields={"Taille": "M"})
+        found = differences(sent(make_ticket()), item)
+        self.assertIn("Titre : « Autre » sur GitHub.", found)
+        self.assertIn("Texte : différent de celui du fichier.", found)
+        self.assertIn("Type : « Task » sur GitHub, « Bug » attendu.", found)
+        self.assertIn("Champ « Taille » : « M » sur GitHub, « S » attendu.", found)
+        self.assertIn("Champ « Parties » : « None » sur GitHub, « ['Admin', 'Back'] » attendu.", found)
+
+    def test_ne_controle_pas_le_type_d_une_tache_sans_depot(self):
+        self.assertEqual(differences(sent(make_ticket(repository=None)), make_item(type=None)), [])
+
+    def test_ne_controle_pas_le_type_dans_un_compte_personnel(self):
+        self.assertEqual(differences(sent(make_ticket(), type_id=None), make_item(type=None)), [])
+
+    def test_controle_le_parent(self):
+        found = differences(sent(make_ticket(parent=12)), make_item(parent=None))
+        self.assertEqual(found, ["Parent : #None sur GitHub, #12 attendu."])
+
+
+if __name__ == "__main__":
+    unittest.main()
