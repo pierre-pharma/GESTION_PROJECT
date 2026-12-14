@@ -41,7 +41,7 @@ Pour un simple contrôle : `python projets.py etat <nom>` (ce qui est sur GitHub
   gardés et signalés en « Remarque ». Une suppression se fait par la personne, dans le navigateur.
 - **Renommer, c'est `replaces`** : `{ name = "À faire", …, replaces = "Todo" }`. L'option garde son
   identifiant, donc les valeurs des tâches et les automatismes qui la visent. Changer simplement le nom
-  créerait une option neuve et ferait disparaître l'ancienne avec ses valeurs.
+  créerait une option neuve et vide à côté de l'ancienne, qui garderait les tâches.
 - **Un champ dont le type change arrête l'outil** : c'est à trancher avec la personne.
 - Le champ `Status` existe dans tout projet : le décrire dans `[[fields]]` règle ses options.
 
